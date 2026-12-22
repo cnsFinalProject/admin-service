@@ -7,12 +7,12 @@
 ALTER TABLE tb_optr_m
   ADD COLUMN frst_rgtr_id VARCHAR(50) NOT NULL DEFAULT 'SVC:admin-service' COMMENT '최초등록자아이디' AFTER aprv_dt,
   ADD COLUMN last_mdfr_id VARCHAR(50) NOT NULL DEFAULT 'SVC:admin-service' COMMENT '최종수정자아이디' AFTER crt_dt,
-  ADD CONSTRAINT ck_optr_rgtr CHECK (frst_rgtr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)$' AND last_mdfr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)$');
+  ADD CONSTRAINT ck_optr_rgtr CHECK (frst_rgtr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)\\z' AND last_mdfr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)\\z');
 
 ALTER TABLE tb_adt_log_l
   ADD COLUMN frst_rgtr_id VARCHAR(50) NOT NULL DEFAULT 'SVC:admin-service' COMMENT '최초등록자아이디' AFTER rsn_cn,
   ADD COLUMN last_mdfr_id VARCHAR(50) NOT NULL DEFAULT 'SVC:admin-service' COMMENT '최종수정자아이디' AFTER crt_dt,
   ADD COLUMN mdfcn_dt DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '수정일시' AFTER last_mdfr_id,
-  ADD CONSTRAINT ck_adt_log_rgtr CHECK (frst_rgtr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)$' AND last_mdfr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)$');
+  ADD CONSTRAINT ck_adt_log_rgtr CHECK (frst_rgtr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)\\z' AND last_mdfr_id REGEXP '(?-i)^(MBR:[1-9][0-9]*|OPTR:[1-9][0-9]*|SVC:[a-z]+(-[a-z]+)*-service)\\z');
 
 UPDATE tb_adt_log_l SET mdfcn_dt = crt_dt;
