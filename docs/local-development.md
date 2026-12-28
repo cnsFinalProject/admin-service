@@ -38,7 +38,8 @@ macOS·Linux에서는 `./gradlew build`, `./gradlew bootRun`을 사용합니다.
 
 - 관리자 토큰은 `JWT_ADMIN_PRIVATE_KEY_LOCATION`의 개인 키로 서명한다. `local` 프로필은 infrastructure `local/.env`에서 읽고, 없으면 임시 키를 만든다. 임시 키로 만든 토큰은 gateway에서 401이 된다.
 - `local`, `test`가 아닌 프로필은 이 값이 없으면 뜨지 않는다.
-- Valkey는 비워 두면 `localhost:6379`에 TLS 없이 붙는다. Valkey에 연결하지 못하면 관리자 API는 모두 503이다.
+- `.env.example`을 복사만 해서 키 경로가 예시 값(`<내계정>`)이면 `local`도 뜨지 않는다. infrastructure `local`에서 `./init-local-keys.sh`를 돌리면 키와 경로가 채워진다.
+- Valkey는 비워 두면 `localhost:6379`에 TLS 없이 붙는다. Valkey에 연결하지 못하면 관리자 API와 `/actuator/health`는 모두 503이다.
 - 관리자 API(`/api/v1/admin/**`)를 새로 만들면 로그인 확인은 저절로 걸린다. 역할을 제한하려면 메서드에 `@AllowedRoles`를 붙인다.
 
 ## 환경 변수와 배포

@@ -10,6 +10,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -56,7 +57,7 @@ class AdminAuthServiceTest {
     @Mock
     private OperatorSessionRepository sessions;
 
-    private final PasswordEncoder encoder = new BCryptPasswordEncoder(4);
+    private final PasswordEncoder encoder = spy(new BCryptPasswordEncoder(4));
     private AdminTokenIssuer issuer;
     private AdminAuthService service;
 
@@ -95,6 +96,13 @@ class AdminAuthServiceTest {
     }
 
     @Test
+    void 없는_아이디도_비밀번호_확인을_한_번_해서_걸리는_시간으로_구분할_수_없다() {
+        assertFails(() -> service.login(new AdminLoginRequest("nobody", PASSWORD)), AdminErrorCode.ADMIN_LOGIN_FAILED);
+
+        verify(encoder).matches(eq(PASSWORD), anyString());
+    }
+
+    @Test
     void 비밀번호가_72바이트를_넘으면_로그인할_수_없다() {
         operator(true);
 
@@ -105,15 +113,17 @@ class AdminAuthServiceTest {
     @Test
     void 재발급하면_토큰을_바꾸고_기한은_로그인한_때부터_8시간_그대로다() {
         operator(true);
-        TokenPair old = issuer.issue(7L, "sid-1", NOW.minus(Duration.ofHours(7)), LOGIN_EXPIRES_AT);
+        // 7시간 전에 로그인해 1시간 남았다
+        Instant expiresAt = LOGIN_EXPIRES_AT.minus(Duration.ofHours(7));
+        TokenPair old = issuer.issue(7L, "sid-1", NOW.minus(Duration.ofHours(7)), expiresAt);
         when(sessions.rotate(eq("sid-1"), eq(7L), eq(issuer.hash(old.refreshToken())), anyString()))
             .thenReturn(RotateResult.ROTATED);
 
         TokenPair renewed = service.refresh(new AdminTokenRefreshRequest(old.refreshToken())).tokens();
 
         assertThat(renewed.refreshToken()).isNotEqualTo(old.refreshToken());
-        assertThat(renewed.refreshTokenExpiresAt()).isEqualTo(LOGIN_EXPIRES_AT);
-        assertThat(issuer.verifyRefreshToken(renewed.refreshToken()).expiresAt()).isEqualTo(LOGIN_EXPIRES_AT);
+        assertThat(renewed.refreshTokenExpiresAt()).isEqualTo(expiresAt);
+        assertThat(issuer.verifyRefreshToken(renewed.refreshToken()).expiresAt()).isEqualTo(expiresAt);
     }
 
     @Test
@@ -166,11 +176,12 @@ class AdminAuthServiceTest {
     }
 
     private void operator(boolean active) {
+        String passwordHash = encoder.encode(PASSWORD);
         Operator operator = mock(Operator.class);
         lenient().when(operator.getId()).thenReturn(7L);
         lenient().when(operator.getName()).thenReturn("시험운영자");
         lenient().when(operator.getRole()).thenReturn(OperatorRole.VIEWER);
-        lenient().when(operator.getPasswordHash()).thenReturn(encoder.encode(PASSWORD));
+        lenient().when(operator.getPasswordHash()).thenReturn(passwordHash);
         lenient().when(operator.isActive()).thenReturn(active);
         lenient().when(operators.findByLoginId("operator")).thenReturn(Optional.of(operator));
         lenient().when(operators.findById(7L)).thenReturn(Optional.of(operator));
