@@ -47,6 +47,17 @@ public class OperatorSessionRepository {
         Long.class
     );
 
+    /** KEYS: [1] 세션 키. ARGV: [1] operatorId. 다른 운영자의 로그인이면 지우지 않는다. */
+    private static final DefaultRedisScript<Long> DELETE_OWNED_SCRIPT = new DefaultRedisScript<>(
+        """
+        if redis.call('hget', KEYS[1], 'operatorId') ~= ARGV[1] then
+            return 0
+        end
+        return redis.call('del', KEYS[1])
+        """,
+        Long.class
+    );
+
     private final StringRedisTemplate valkey;
 
     public void save(String sessionId, long operatorId, String refreshTokenHash, Instant expiresAt) {
@@ -71,6 +82,11 @@ public class OperatorSessionRepository {
 
     public void delete(String sessionId) {
         valkey.delete(key(sessionId));
+    }
+
+    /** 이 운영자의 로그인일 때만 지운다. */
+    public void deleteOwned(String sessionId, long operatorId) {
+        valkey.execute(DELETE_OWNED_SCRIPT, List.of(key(sessionId)), String.valueOf(operatorId));
     }
 
     private static String key(String sessionId) {

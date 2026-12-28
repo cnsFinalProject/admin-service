@@ -106,6 +106,15 @@ class OperatorSessionRepositoryTest {
     }
 
     @Test
+    void 주인이_맞을_때만_로그인을_지운다() {
+        repository.deleteOwned(sid, 8L);
+        assertThat(repository.exists(sid, OPERATOR_ID)).isTrue();
+
+        repository.deleteOwned(sid, OPERATOR_ID);
+        assertThat(repository.exists(sid, OPERATOR_ID)).isFalse();
+    }
+
+    @Test
     void 지운_로그인은_갱신해도_되살아나지_않고_또_지워도_된다() {
         repository.delete(sid);
         repository.delete(sid);

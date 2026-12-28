@@ -20,6 +20,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
@@ -76,7 +77,7 @@ public class AdminAuthService {
     /** API-ADM-09 */
     public AdminTokenRefreshResponse refresh(AdminTokenRefreshRequest request) {
         RefreshClaims used = tokenIssuer.verifyRefreshToken(request.refreshToken());
-        findActive(used.operatorId(), AdminErrorCode.REFRESH_TOKEN_INVALID);
+        findActive(used.operatorId(), used.sessionId(), AdminErrorCode.REFRESH_TOKEN_INVALID);
 
         TokenPair tokens = tokenIssuer.issue(used.operatorId(), used.sessionId(), now(), used.expiresAt());
         RotateResult result = inValkey(() -> sessionRepository.rotate(
@@ -104,13 +105,20 @@ public class AdminAuthService {
         if (!inValkey(() -> sessionRepository.exists(sessionId, operatorId))) {
             throw new BusinessException(CommonErrorCode.UNAUTHENTICATED);
         }
-        return findActive(operatorId, CommonErrorCode.UNAUTHENTICATED).getRole();
+        return findActive(operatorId, sessionId, CommonErrorCode.UNAUTHENTICATED).getRole();
     }
 
-    private Operator findActive(long operatorId, ErrorCode otherwise) {
-        return operatorRepository.findById(operatorId)
-            .filter(Operator::isActive)
-            .orElseThrow(() -> new BusinessException(otherwise));
+    /** ACTIVE가 아니면 그 로그인도 지운다. 남겨 두면 계정이 다시 ACTIVE가 됐을 때 옛 토큰이 되살아난다. */
+    private Operator findActive(long operatorId, String sessionId, ErrorCode otherwise) {
+        Optional<Operator> active = operatorRepository.findById(operatorId).filter(Operator::isActive);
+        if (active.isEmpty()) {
+            inValkey(() -> {
+                sessionRepository.deleteOwned(sessionId, operatorId);
+                return null;
+            });
+            throw new BusinessException(otherwise);
+        }
+        return active.get();
     }
 
     private boolean matches(String password, String hash) {

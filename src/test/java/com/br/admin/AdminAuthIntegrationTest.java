@@ -147,10 +147,37 @@ class AdminAuthIntegrationTest {
     void 로그인한_뒤_사용_중지된_계정은_요청과_재발급이_모두_거절된다() throws Exception {
         MockHttpServletResponse login = login("it-admin", PASSWORD);
 
-        jdbc.update("UPDATE tb_optr_m SET stts_cd = 'DISABLED' WHERE lgn_id = 'it-admin'");
+        changeStatus("it-admin", "DISABLED");
 
         assertCode(callWith(read(login, "accessToken"), get(ANY_ADMIN_API)), 401, "UNAUTHENTICATED");
         assertCode(refresh(read(login, "refreshToken")), 401, "REFRESH_TOKEN_INVALID");
+    }
+
+    @Test
+    void 중지된_동안_이미_쓴_갱신_토큰이_오면_다시_ACTIVE가_되어도_그_로그인은_끝나_있다() throws Exception {
+        MockHttpServletResponse login = login("it-admin", PASSWORD);
+        MockHttpServletResponse renewed = refresh(read(login, "refreshToken"));
+        changeStatus("it-admin", "DISABLED");
+
+        assertCode(refresh(read(login, "refreshToken")), 401, "REFRESH_TOKEN_INVALID");
+
+        changeStatus("it-admin", "ACTIVE");
+        assertCode(refresh(read(renewed, "refreshToken")), 401, "REFRESH_TOKEN_INVALID");
+        assertCode(callWith(read(renewed, "accessToken"), get(ANY_ADMIN_API)), 401, "UNAUTHENTICATED");
+    }
+
+    @Test
+    void 중지된_동안_관리자_API를_부르면_다시_ACTIVE가_되어도_그_로그인만_끝나_있다() throws Exception {
+        MockHttpServletResponse login = login("it-admin", PASSWORD);
+        MockHttpServletResponse otherOperator = login("it-viewer", PASSWORD);
+        changeStatus("it-admin", "DISABLED");
+
+        assertCode(callWith(read(login, "accessToken"), get(ANY_ADMIN_API)), 401, "UNAUTHENTICATED");
+
+        changeStatus("it-admin", "ACTIVE");
+        assertCode(callWith(read(login, "accessToken"), get(ANY_ADMIN_API)), 401, "UNAUTHENTICATED");
+        assertCode(refresh(read(login, "refreshToken")), 401, "REFRESH_TOKEN_INVALID");
+        assertThat(callWith(read(otherOperator, "accessToken"), get(ANY_ADMIN_API)).getStatus()).isEqualTo(404);
     }
 
     @Test
@@ -194,6 +221,10 @@ class AdminAuthIntegrationTest {
             INSERT INTO tb_optr_m (lgn_id, pswd_hash, optr_nm, role_cd, stts_cd, aprv_dt)
             VALUES (?, ?, '시험운영자', ?, ?, IF(? = 'PENDING', NULL, CURRENT_TIMESTAMP(3)))
             """, loginId, encoder.encode(PASSWORD), role, status, status);
+    }
+
+    private void changeStatus(String loginId, String status) {
+        jdbc.update("UPDATE tb_optr_m SET stts_cd = ? WHERE lgn_id = ?", status, loginId);
     }
 
     private MockHttpServletResponse login(String loginId, String password) throws Exception {

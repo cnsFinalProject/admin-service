@@ -12,6 +12,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.br.admin.dto.AdminLoginRequest;
@@ -138,11 +139,24 @@ class AdminAuthServiceTest {
     }
 
     @Test
-    void ACTIVE가_아닌_계정은_재발급하지_않는다() {
+    void ACTIVE가_아닌_계정은_재발급하지_않고_그_로그인을_지운다() {
         operator(false);
 
         assertFails(() -> service.refresh(refreshRequest()), AdminErrorCode.REFRESH_TOKEN_INVALID);
         verify(sessions, never()).rotate(any(), anyLong(), any(), any());
+        verify(sessions).deleteOwned("sid-1", 7L);
+    }
+
+    @Test
+    void 서명이_맞지_않는_갱신_토큰으로는_로그인을_지우지_못한다() throws Exception {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        AdminTokenIssuer otherKey = new AdminTokenIssuer(
+            (RSAPrivateKey) generator.generateKeyPair().getPrivate(), Clock.fixed(NOW, ZoneOffset.UTC));
+        String forged = otherKey.issue(7L, "sid-1", NOW, LOGIN_EXPIRES_AT).refreshToken();
+
+        assertFails(() -> service.refresh(new AdminTokenRefreshRequest(forged)), AdminErrorCode.REFRESH_TOKEN_INVALID);
+        verifyNoInteractions(sessions);
     }
 
     @Test
@@ -154,6 +168,8 @@ class AdminAuthServiceTest {
         operator(false);
         assertFails(() -> service.authenticate(7L, "sid-1"), CommonErrorCode.UNAUTHENTICATED);
         assertFails(() -> service.authenticate(7L, "ended-sid"), CommonErrorCode.UNAUTHENTICATED);
+        verify(sessions).deleteOwned("sid-1", 7L);
+        verify(sessions, never()).deleteOwned("ended-sid", 7L);
     }
 
     @Test
@@ -169,6 +185,10 @@ class AdminAuthServiceTest {
         assertFails(() -> service.refresh(refreshRequest()), CommonErrorCode.UPSTREAM_UNAVAILABLE);
         assertFails(() -> service.logout("sid-1"), CommonErrorCode.UPSTREAM_UNAVAILABLE);
         assertFails(() -> service.authenticate(7L, "sid-1"), CommonErrorCode.UPSTREAM_UNAVAILABLE);
+
+        operator(false);
+        doThrow(down).when(sessions).deleteOwned(any(), anyLong());
+        assertFails(() -> service.refresh(refreshRequest()), CommonErrorCode.UPSTREAM_UNAVAILABLE);
     }
 
     private AdminTokenRefreshRequest refreshRequest() {
