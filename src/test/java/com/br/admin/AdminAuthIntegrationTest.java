@@ -174,6 +174,21 @@ class AdminAuthIntegrationTest {
             read(renewed, "accessToken"), read(renewed, "refreshToken"));
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+        LOGIN + "|{\"loginId\":\"it-admin\",\"password\":leakprobe1}",
+        LOGIN + "|\"leakprobe1\"",
+        REFRESH + "|{\"refreshToken\":leakprobe1.a.b}",
+        REFRESH + "|\"leakprobe1\""
+    })
+    void 깨진_JSON이면_400이고_보낸_값은_로그와_응답에_남지_않는다(String path, String body, CapturedOutput output) throws Exception {
+        MockHttpServletResponse response = send(json(post(path), body));
+
+        assertCode(response, 400, "VALIDATION_FAILED");
+        assertThat(response.getContentAsString(StandardCharsets.UTF_8)).doesNotContain("leakprobe1");
+        assertThat(output).contains("요청 본문을 읽지 못함").doesNotContain("leakprobe1");
+    }
+
     private void insertOperator(String loginId, String role, String status) {
         jdbc.update("""
             INSERT INTO tb_optr_m (lgn_id, pswd_hash, optr_nm, role_cd, stts_cd, aprv_dt)
