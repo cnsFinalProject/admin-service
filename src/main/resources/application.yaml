@@ -7,3 +7,13 @@ spring:
       connection-init-sql: SET time_zone = '+00:00'
   jpa:
     open-in-view: false
+  data:
+    redis:
+      # 관리자 로그인 상태를 둔다. 배포는 TLS가 기본이고, 로컬은 application-local.yaml에서 끈다
+      host: ${VALKEY_HOST:localhost}
+      port: ${VALKEY_PORT:6379}
+      password: ${VALKEY_PASSWORD:}
+      ssl:
+        enabled: ${VALKEY_SSL:true}
+      connect-timeout: 1s
+      timeout: 1s
