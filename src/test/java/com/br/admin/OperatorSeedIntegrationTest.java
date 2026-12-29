@@ -33,7 +33,8 @@ import org.springframework.test.context.ActiveProfiles;
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest(properties = {
     "SEED_OPERATOR_PASSWORD=" + OperatorSeedIntegrationTest.PASSWORD,
-    "JWT_ADMIN_PRIVATE_KEY_LOCATION="
+    "JWT_ADMIN_PRIVATE_KEY_LOCATION=",
+    "VALKEY_PASSWORD="
 })
 @ExtendWith(OutputCaptureExtension.class)
 @DisplayName("로컬 운영자 시드")
