@@ -13,7 +13,10 @@ import com.br.admin.service.AuditEntry.ViewResult;
 import com.br.admin.service.AuditLogService;
 import com.br.common.error.BusinessException;
 import com.br.common.web.TraceIdFilter;
+import java.sql.Connection;
+import java.sql.DriverManager;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -250,6 +253,36 @@ class AuditLogIntegrationTest {
         assertThat(brokenRows()).isEmpty();
         // 마지막 기록은 저장을 해 볼 때마다 한 번 읽는다. 40번보다 많으면 부딪혀 다시 저장한 것이다
         assertThat(reads.get()).isGreaterThan(40);
+    }
+
+    @Test
+    void DB_잠금을_오래_기다리면_그만하고_그_기록은_잠금이_풀려도_저장되지_않는다() throws Exception {
+        long first = service.record(AuditEntry.memberSearch(operatorId, true));
+        ExecutorService threads = Executors.newFixedThreadPool(2);
+        try (Connection blocker = DriverManager.getConnection(mariaDb.getJdbcUrl(), "root", mariaDb.getPassword())) {
+            blocker.setAutoCommit(false);
+            blocker.createStatement().executeQuery("SELECT sn FROM tb_adt_log_l FOR UPDATE");
+
+            // DB의 잠금 대기 시간은 50초다. 같은 서버의 다음 저장도 함께 막히지 않아야 한다
+            Callable<Duration> blocked = () -> {
+                long startedAt = System.nanoTime();
+                assertAuditLogFailed(() -> service.record(AuditEntry.memberView(operatorId, 31L, true)));
+                return Duration.ofNanos(System.nanoTime() - startedAt);
+            };
+            for (Future<Duration> took : threads.invokeAll(List.of(blocked, blocked))) {
+                assertThat(took.get()).isLessThan(Duration.ofSeconds(10));
+            }
+            // 잠금이 풀리기 전에 이미 DB에서 끝나 있어야 나중에 저장되지 않는다
+            assertThat(root.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.innodb_trx WHERE trx_state = 'LOCK WAIT'", Long.class)).isZero();
+            blocker.rollback();
+        } finally {
+            threads.shutdownNow();
+        }
+
+        long next = service.record(AuditEntry.memberSearch(operatorId, true));
+        assertThat(root.queryForList("SELECT sn FROM tb_adt_log_l ORDER BY sn", Long.class)).containsExactly(first, next);
+        assertThat(brokenRows()).isEmpty();
     }
 
     @Test

@@ -37,12 +37,15 @@ public class AuditLogService {
 
     /** 다른 admin 서버와 부딪혀 저장되지 않았을 때 해 보는 횟수(처음 포함) */
     static final int MAX_ATTEMPTS = 20;
-    /** 이 시간이 지나면 횟수가 남아도 그만한다. DB 잠금을 오래 기다리다 실패한 저장을 되풀이하지 않게 한다. */
-    static final Duration RETRY_LIMIT = Duration.ofSeconds(3);
-    static final long LOCK_WAIT_SECONDS = 3;
+    /**
+     * 앞 저장을 기다리는 시간과 다시 하는 시간까지 합친 제한. 저장마다 남은 시간을 트랜잭션 제한으로 걸어,
+     * SQL이 DB 잠금을 기다리는 중이어도 DB가 끊고 취소한다. 제한은 초 단위로 올림해 걸어 1초쯤 넘을 수 있다.
+     * DB 연결을 얻으려고 기다리는 시간(Hikari connection-timeout)과 DB의 답이 끊긴 경우는 막지 못한다.
+     */
+    static final Duration TIME_LIMIT = Duration.ofSeconds(3);
 
     private final AuditLogRepository auditLogRepository;
-    private final TransactionTemplate newTransaction;
+    private final PlatformTransactionManager transactionManager;
     private final JsonMapper jsonMapper;
     private final Clock clock;
     /** 한 서버 안에서는 차례로 저장해 서로 부딪히지 않게 한다. */
@@ -51,9 +54,7 @@ public class AuditLogService {
     public AuditLogService(AuditLogRepository auditLogRepository, PlatformTransactionManager transactionManager,
                            JsonMapper jsonMapper, Clock clock) {
         this.auditLogRepository = auditLogRepository;
-        this.newTransaction = new TransactionTemplate(transactionManager);
-        // 돌아왔을 때 이미 저장이 끝나 있어야 한다. 부른 쪽의 트랜잭션이 취소돼도 기록은 남는다
-        this.newTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.transactionManager = transactionManager;
         this.jsonMapper = jsonMapper;
         this.clock = clock;
     }
@@ -64,12 +65,13 @@ public class AuditLogService {
      */
     public long record(AuditEntry entry) {
         String detail = detailJson(entry);
+        long deadline = System.nanoTime() + TIME_LIMIT.toNanos();
         if (!lock()) {
             log.error("활동 기록을 저장하지 못함(앞 저장이 끝나지 않음): action={}, operatorId={}", entry.getAction(), entry.getOperatorId());
             throw new BusinessException(AdminErrorCode.AUDIT_LOG_FAILED);
         }
         try {
-            return saveWithRetry(entry, detail);
+            return saveWithRetry(entry, detail, deadline);
         } catch (DataAccessException | TransactionException e) {
             log.error("활동 기록을 저장하지 못함: action={}, operatorId={}", entry.getAction(), entry.getOperatorId(), e);
             throw new BusinessException(AdminErrorCode.AUDIT_LOG_FAILED);
@@ -82,19 +84,27 @@ public class AuditLogService {
      * 앞 해시는 유일해서, 다른 서버가 같은 기록 뒤에 먼저 이으면 중복 오류가 난다. 동시에 저장하다 교착으로 취소될 수도 있다.
      * 둘 다 저장되지 않은 것이 확실하므로 마지막 기록부터 다시 읽어 저장한다.
      */
-    private long saveWithRetry(AuditEntry entry, String detail) {
-        long startedAt = System.nanoTime();
+    private long saveWithRetry(AuditEntry entry, String detail, long deadline) {
         for (int attempt = 1; ; attempt++) {
             try {
-                return newTransaction.execute(status -> append(entry, detail));
+                return newTransaction(deadline).execute(status -> append(entry, detail));
             } catch (DataIntegrityViolationException | PessimisticLockingFailureException e) {
-                boolean timeOver = System.nanoTime() - startedAt >= RETRY_LIMIT.toNanos();
+                boolean timeOver = System.nanoTime() - deadline >= 0;
                 if (!isCollision(e) || attempt == MAX_ATTEMPTS || timeOver) {
                     throw e;
                 }
                 log.info("다른 활동 기록과 부딪혀 다시 함: attempt={}", attempt);
             }
         }
+    }
+
+    /** 돌아왔을 때 이미 저장이 끝나 있어야 한다. 부른 쪽의 트랜잭션이 취소돼도 기록은 남는다. */
+    private TransactionTemplate newTransaction(long deadline) {
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        double secondsLeft = (deadline - System.nanoTime()) / 1e9;
+        transaction.setTimeout(Math.max(1, (int) Math.ceil(secondsLeft)));
+        return transaction;
     }
 
     /** 유일 제약과 DB 잠금(교착)에 걸린 것만 다시 한다. CHECK나 FK에 걸린 기록은 다시 해도 저장되지 않는다. */
@@ -126,7 +136,7 @@ public class AuditLogService {
 
     private boolean lock() {
         try {
-            return writeLock.tryLock(LOCK_WAIT_SECONDS, TimeUnit.SECONDS);
+            return writeLock.tryLock(TIME_LIMIT.toNanos(), TimeUnit.NANOSECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return false;

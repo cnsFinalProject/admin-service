@@ -77,7 +77,7 @@ class AuditLogServiceTest {
     void 오래_기다리다_실패하면_횟수가_남아도_그만한다() {
         when(repository.findFirstByOrderByIdDesc()).thenReturn(Optional.empty());
         when(repository.save(any())).thenAnswer(call -> {
-            Thread.sleep(AuditLogService.RETRY_LIMIT);
+            Thread.sleep(AuditLogService.TIME_LIMIT);
             throw new CannotAcquireLockException("lock wait timeout");
         });
 
