@@ -81,12 +81,11 @@ public final class AuditEntry {
 
     /**
      * API-ADM-05. 거래를 찾았을 때
-     * TODO(결정필요): 대상 ID를 요청번호로 둘지. INT-TR-05 응답에 transferId가 없어 요청번호를 쓴다
      *
-     * @param requestNo trade가 돌려준 요청번호. 운영자가 입력한 값을 넣지 않는다
+     * @param transferId trade가 돌려준 거래 번호(INT-TR-05). 재반환 기록과 같은 번호다
      */
-    public static AuditEntry transferFound(long operatorId, String requestNo) {
-        return view(operatorId, AuditAction.TRANSFER_VIEW, requestNo, ViewResult.FOUND);
+    public static AuditEntry transferFound(long operatorId, long transferId) {
+        return view(operatorId, AuditAction.TRANSFER_VIEW, String.valueOf(transferId), ViewResult.FOUND);
     }
 
     /** API-ADM-05. 없는 요청번호일 때. 입력한 값은 남기지 않는다. */

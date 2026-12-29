@@ -104,7 +104,7 @@ class AuditLogIntegrationTest {
             List.of(ContractFilter.TO, ContractFilter.CONTRACT_NO, ContractFilter.TO), true));
         service.record(AuditEntry.contractSearch(operatorId, Set.of(), true));
         service.record(AuditEntry.contractView(operatorId, 41L, ViewResult.PARTIAL));
-        service.record(AuditEntry.transferFound(operatorId, "T-20270131-0193"));
+        service.record(AuditEntry.transferFound(operatorId, 51L));
         service.record(AuditEntry.transferNotFound(operatorId));
         service.record(AuditEntry.returnRetryRequested(operatorId, 51L, "계좌 정지를 풀었다고 확인"));
         service.record(AuditEntry.returnRetryAccepted(operatorId, 51L));
@@ -123,7 +123,7 @@ class AuditLogIntegrationTest {
                 "CONTRACT_SEARCH|CONTRACT|LIST|{\"filters\":[\"contractNo\",\"to\"],\"result\":\"FOUND\"," + trace + "|null",
                 "CONTRACT_SEARCH|CONTRACT|LIST|{\"filters\":[],\"result\":\"FOUND\"," + trace + "|null",
                 "CONTRACT_VIEW|CONTRACT|41|{\"result\":\"PARTIAL\"," + trace + "|null",
-                "TRANSFER_VIEW|TRANSFER|T-20270131-0193|{\"result\":\"FOUND\"," + trace + "|null",
+                "TRANSFER_VIEW|TRANSFER|51|{\"result\":\"FOUND\"," + trace + "|null",
                 "TRANSFER_VIEW|TRANSFER|LIST|{\"result\":\"NOT_FOUND\"," + trace + "|null",
                 "RETURN_RETRY_REQUESTED|TRANSFER|51|{" + trace + "|계좌 정지를 풀었다고 확인",
                 "RETURN_RETRY_ACCEPTED|TRANSFER|51|{" + trace + "|null",
