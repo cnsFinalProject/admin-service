@@ -21,11 +21,15 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -220,11 +224,14 @@ class AuditLogIntegrationTest {
 
     @Test
     void 여러_서버가_동시에_저장해도_빠지거나_갈라지지_않는다() throws Exception {
-        // 서버 둘을 흉내 낸다. 잠금은 서버마다 따로라 앞 해시가 부딪힐 수 있다
-        AuditLogService otherServer = new AuditLogService(repository, transactionManager, jsonMapper, Clock.systemUTC());
+        // 서버 둘을 흉내 낸다. 첫 저장은 둘 다 마지막 기록을 읽은 뒤에 이어 가게 해, 앞 해시가 반드시 한 번은 부딪힌다
+        CyclicBarrier bothRead = new CyclicBarrier(2);
+        AtomicInteger reads = new AtomicInteger();
+        AuditLogService oneServer = serverMeetingAtFirstRead(bothRead, reads);
+        AuditLogService otherServer = serverMeetingAtFirstRead(bothRead, reads);
         List<Callable<Long>> calls = new ArrayList<>();
         for (int i = 0; i < 40; i++) {
-            AuditLogService server = i % 2 == 0 ? service : otherServer;
+            AuditLogService server = i % 2 == 0 ? oneServer : otherServer;
             calls.add(() -> server.record(AuditEntry.memberSearch(operatorId, true)));
         }
 
@@ -241,6 +248,8 @@ class AuditLogIntegrationTest {
         assertThat(saved).hasSize(40).doesNotHaveDuplicates();
         assertThat(root.queryForObject("SELECT COUNT(*) FROM tb_adt_log_l", Long.class)).isEqualTo(40);
         assertThat(brokenRows()).isEmpty();
+        // 마지막 기록은 저장을 해 볼 때마다 한 번 읽는다. 40번보다 많으면 부딪혀 다시 저장한 것이다
+        assertThat(reads.get()).isGreaterThan(40);
     }
 
     @Test
@@ -273,6 +282,37 @@ class AuditLogIntegrationTest {
             .rootCause().hasMessageContaining("command denied");
         assertThatThrownBy(() -> app.update("DELETE FROM tb_adt_log_l WHERE sn = ?", logId))
             .rootCause().hasMessageContaining("command denied");
+    }
+
+    /** 첫 저장에서 마지막 기록을 읽은 뒤, 다른 서버도 읽을 때까지 기다리는 서버 */
+    private AuditLogService serverMeetingAtFirstRead(CyclicBarrier bothRead, AtomicInteger reads) {
+        AtomicInteger ownReads = new AtomicInteger();
+        AuditLogRepository meeting = new AuditLogRepository() {
+            @Override
+            public AuditLog save(AuditLog auditLog) {
+                return repository.save(auditLog);
+            }
+
+            @Override
+            public Optional<AuditLog> findById(Long id) {
+                return repository.findById(id);
+            }
+
+            @Override
+            public Optional<AuditLog> findFirstByOrderByIdDesc() {
+                Optional<AuditLog> last = repository.findFirstByOrderByIdDesc();
+                reads.incrementAndGet();
+                if (ownReads.incrementAndGet() == 1) {
+                    try {
+                        bothRead.await(10, TimeUnit.SECONDS);
+                    } catch (Exception e) {
+                        throw new IllegalStateException("다른 서버가 읽지 않음", e);
+                    }
+                }
+                return last;
+            }
+        };
+        return new AuditLogService(meeting, transactionManager, jsonMapper, Clock.systemUTC());
     }
 
     /** 한 칸만 고친 것을 보려고 CHECK를 잠시 끈다. */
