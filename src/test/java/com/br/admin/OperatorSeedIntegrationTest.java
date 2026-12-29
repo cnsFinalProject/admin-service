@@ -102,6 +102,17 @@ class OperatorSeedIntegrationTest {
     }
 
     @Test
+    void 비밀번호가_딱_72바이트면_다섯_계정을_넣고_로그인된다() {
+        jdbc.update("DELETE FROM tb_optr_m");
+        String password = "a".repeat(72);
+
+        new SeedService(jdbc, encoder, new MockEnvironment().withProperty("SEED_OPERATOR_PASSWORD", password)).run(null);
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tb_optr_m", Integer.class)).isEqualTo(5);
+        assertThat(auth.login(new AdminLoginRequest("seed-admin", password)).operator().role()).isEqualTo(OperatorRole.ADMIN);
+    }
+
+    @Test
     void 비밀번호에_풀_수_없는_변수가_있으면_멈추지_않고_넣지_않으며_값은_로그에_남지_않는다(CapturedOutput output) {
         jdbc.update("DELETE FROM tb_optr_m");
 
