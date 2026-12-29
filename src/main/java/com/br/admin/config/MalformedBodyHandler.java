@@ -2,6 +2,7 @@ package com.br.admin.config;
 
 import com.br.common.error.ErrorResponse;
 import com.br.common.error.GlobalExceptionHandler;
+import feign.codec.DecodeException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -25,5 +26,11 @@ public class MalformedBodyHandler {
     public ResponseEntity<ErrorResponse> handle(HttpMessageNotReadableException e) {
         return globalExceptionHandler.handleMalformed(
             new HttpMessageNotReadableException("요청 본문을 읽지 못함", e.getHttpInputMessage()));
+    }
+
+    /** 다른 서비스의 답을 읽지 못한 것도 원인이 같은 예외라, 위에서 잡혀 운영자의 입력 오류(400)로 나가지 않게 common에 넘긴다. */
+    @ExceptionHandler(DecodeException.class)
+    public ResponseEntity<ErrorResponse> handle(DecodeException e) {
+        return globalExceptionHandler.handleUpstreamBody(e);
     }
 }
