@@ -209,6 +209,27 @@ class MemberQueryIntegrationTest {
         assertThat(logs()).isEmpty();
     }
 
+    @ParameterizedTest
+    @CsvSource({"200, ''", "200, null", "204, ''"})
+    void user가_빈_답을_주면_500이고_기록하지_않는다(int userStatus, String userBody) throws Exception {
+        long operatorId = login("ADMIN");
+        answer(exchange -> reply(exchange, userStatus, userBody));
+
+        assertCode(call(operatorId, get(MEMBERS).param("q", "dowon")), 500, "INTERNAL_ERROR");
+        assertCode(call(operatorId, get(MEMBERS + "/31")), 500, "INTERNAL_ERROR");
+        assertThat(logs()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"400, VALIDATION_FAILED", "404, NOT_FOUND"})
+    void user가_없는_회원이_아닌_다른_까닭으로_거절하면_기록하지_않는다(int userStatus, String userCode) throws Exception {
+        long operatorId = login("ADMIN");
+        answer(exchange -> reply(exchange, userStatus, NOT_FOUND.replace("MEMBER_NOT_FOUND", userCode)));
+
+        assertCode(call(operatorId, get(MEMBERS + "/31")), userStatus, userCode);
+        assertThat(logs()).isEmpty();
+    }
+
     @Test
     void user가_늦거나_연결되지_않으면_503이고_로그에서_까닭을_구분한다(CapturedOutput output) throws Exception {
         long operatorId = login("ADMIN");
@@ -310,7 +331,7 @@ class MemberQueryIntegrationTest {
     private static void reply(HttpExchange exchange, int status, String json) throws IOException {
         byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().add("Content-Type", "application/json");
-        exchange.sendResponseHeaders(status, bytes.length);
+        exchange.sendResponseHeaders(status, bytes.length == 0 ? -1 : bytes.length);
         exchange.getResponseBody().write(bytes);
         exchange.close();
     }

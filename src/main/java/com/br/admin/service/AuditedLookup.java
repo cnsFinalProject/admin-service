@@ -1,6 +1,7 @@
 package com.br.admin.service;
 
 import com.br.common.client.InternalApiException;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
@@ -18,7 +19,7 @@ public class AuditedLookup {
 
     /** 목록. 0건도 결과라서 남긴다. */
     public <T> T search(Supplier<T> lookup, Function<T, AuditEntry> entry) {
-        T result = lookup.get();
+        T result = answerOf(lookup);
         auditLogService.record(entry.apply(result));
         return result;
     }
@@ -31,7 +32,7 @@ public class AuditedLookup {
     public <T> T view(Supplier<T> lookup, Function<T, AuditEntry> found, String notFoundCode, AuditEntry notFound) {
         T result;
         try {
-            result = lookup.get();
+            result = answerOf(lookup);
         } catch (InternalApiException e) {
             if (e.is(notFoundCode)) {
                 auditLogService.record(notFound);
@@ -40,5 +41,10 @@ public class AuditedLookup {
         }
         auditLogService.record(found.apply(result));
         return result;
+    }
+
+    /** Feign은 빈 답(204, 빈 본문, null)을 null로 준다. 찾은 것으로 기록하지 않고 500으로 끝낸다. */
+    private static <T> T answerOf(Supplier<T> lookup) {
+        return Objects.requireNonNull(lookup.get(), "맡은 서비스가 빈 답을 줌");
     }
 }
