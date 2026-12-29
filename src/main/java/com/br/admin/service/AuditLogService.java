@@ -40,7 +40,7 @@ public class AuditLogService {
     /**
      * 앞 저장을 기다리는 시간과 다시 하는 시간까지 합친 제한. 저장마다 남은 시간을 트랜잭션 제한으로 걸어,
      * SQL이 DB 잠금을 기다리는 중이어도 DB가 끊고 취소한다. 제한은 초 단위로 올림해 걸어 1초쯤 넘을 수 있다.
-     * DB 연결을 얻으려고 기다리는 시간(Hikari connection-timeout)과 DB의 답이 끊긴 경우는 막지 못한다.
+     * DB 연결을 얻으려고 기다리는 시간은 따로다(application.yaml의 connection-timeout, 3초). DB의 답이 끊긴 경우는 막지 못한다.
      */
     static final Duration TIME_LIMIT = Duration.ofSeconds(3);
 

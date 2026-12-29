@@ -13,6 +13,7 @@ import com.br.admin.service.AuditEntry.ViewResult;
 import com.br.admin.service.AuditLogService;
 import com.br.common.error.BusinessException;
 import com.br.common.web.TraceIdFilter;
+import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.time.Clock;
@@ -79,6 +80,8 @@ class AuditLogIntegrationTest {
     /** 서비스가 쓰는 admin_app 계정 */
     @Autowired
     private JdbcTemplate app;
+    @Autowired
+    private HikariDataSource pool;
     @Autowired
     private MariaDBContainer mariaDb;
 
@@ -283,6 +286,34 @@ class AuditLogIntegrationTest {
         long next = service.record(AuditEntry.memberSearch(operatorId, true));
         assertThat(root.queryForList("SELECT sn FROM tb_adt_log_l ORDER BY sn", Long.class)).containsExactly(first, next);
         assertThat(brokenRows()).isEmpty();
+    }
+
+    @Test
+    void DB_연결이_모두_쓰이는_중이면_3초쯤에_실패하고_연결이_돌아오면_저장된다() throws Exception {
+        List<Connection> held = new ArrayList<>();
+        ExecutorService threads = Executors.newFixedThreadPool(2);
+        try {
+            for (int i = 0; i < pool.getMaximumPoolSize(); i++) {
+                held.add(pool.getConnection());
+            }
+            // 둘째는 첫째가 끝나기를 기다린다. 함께 막혀도 gateway의 10초 안에 답해야 한다
+            Callable<Duration> blocked = () -> {
+                long startedAt = System.nanoTime();
+                assertAuditLogFailed(() -> service.record(AuditEntry.memberView(operatorId, 31L, true)));
+                return Duration.ofNanos(System.nanoTime() - startedAt);
+            };
+            for (Future<Duration> took : threads.invokeAll(List.of(blocked, blocked))) {
+                assertThat(took.get()).isLessThan(Duration.ofSeconds(8));
+            }
+        } finally {
+            threads.shutdownNow();
+            for (Connection connection : held) {
+                connection.close();
+            }
+        }
+
+        long logId = service.record(AuditEntry.memberSearch(operatorId, true));
+        assertThat(root.queryForList("SELECT sn FROM tb_adt_log_l", Long.class)).containsExactly(logId);
     }
 
     @Test
