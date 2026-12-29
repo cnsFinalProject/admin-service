@@ -101,6 +101,17 @@ class OperatorSeedIntegrationTest {
     }
 
     @Test
+    void 비밀번호에_풀_수_없는_변수가_있으면_멈추지_않고_넣지_않으며_값은_로그에_남지_않는다(CapturedOutput output) {
+        jdbc.update("DELETE FROM tb_optr_m");
+
+        new SeedService(jdbc, encoder,
+            new MockEnvironment().withProperty("SEED_OPERATOR_PASSWORD", "leakprobe1${LEAKPROBE2}")).run(null);
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tb_optr_m", Integer.class)).isZero();
+        assertThat(output).contains("운영자 시드를 넣지 않았다").doesNotContain("leakprobe1", "LEAKPROBE2");
+    }
+
+    @Test
     void 비밀번호와_해시는_로그에_남지_않는다(CapturedOutput output) {
         jdbc.update("DELETE FROM tb_optr_m");
 
