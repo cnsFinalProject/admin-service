@@ -32,6 +32,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -41,6 +43,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistrar;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -164,6 +167,35 @@ class AuditLogIntegrationTest {
         assertThat(brokenRows()).containsExactly(second);
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+        "bfr_hash     | REPEAT('1', 64)",
+        "actr_type_cd | 'SYSTEM'",
+        "optr_sn      | (SELECT MAX(sn) FROM tb_optr_m)",
+        "act_cd       | 'RETURN_RETRY_ACCEPTED'",
+        "trgt_type_cd | 'MEMBER'",
+        "trgt_id      | '52'",
+        "dtl_cn       | '{}'",
+        "rsn_cn       | '바꾼 이유'",
+        "frst_rgtr_id | 'SVC:admin-service'",
+        "crt_dt       | crt_dt + INTERVAL 1000 MICROSECOND"
+    })
+    void 해시에_넣은_칸은_하나만_고쳐도_드러난다(String column, String value) {
+        root.update("""
+            INSERT INTO tb_optr_m (lgn_id, pswd_hash, optr_nm, role_cd, stts_cd, aprv_dt)
+            VALUES ('it-other', 'not-a-hash', '다른운영자', 'ADMIN', 'ACTIVE', CURRENT_TIMESTAMP(3))
+            """);
+        long logId = service.record(AuditEntry.returnRetryRequested(operatorId, 51L, "처음 이유"));
+        AuditLog saved = repository.findById(logId).orElseThrow();
+        assertThat(saved.calculateHash()).isEqualTo(saved.getHash());
+
+        updateWithoutChecks("UPDATE tb_adt_log_l SET " + column + " = " + value + " WHERE sn = " + logId);
+
+        AuditLog changed = repository.findById(logId).orElseThrow();
+        assertThat(changed.getHash()).isEqualTo(saved.getHash());
+        assertThat(changed.calculateHash()).isNotEqualTo(changed.getHash());
+    }
+
     @Test
     void DB_교착으로_취소된_저장은_다시_해서_남긴다() {
         // 연결마다 첫 저장을 교착 오류(1213)로 취소시킨다. 변수는 취소돼도 연결에 남는다
@@ -241,6 +273,19 @@ class AuditLogIntegrationTest {
             .rootCause().hasMessageContaining("command denied");
         assertThatThrownBy(() -> app.update("DELETE FROM tb_adt_log_l WHERE sn = ?", logId))
             .rootCause().hasMessageContaining("command denied");
+    }
+
+    /** 한 칸만 고친 것을 보려고 CHECK를 잠시 끈다. */
+    private void updateWithoutChecks(String sql) {
+        SingleConnectionDataSource connection =
+            new SingleConnectionDataSource(mariaDb.getJdbcUrl(), "root", mariaDb.getPassword(), true);
+        try {
+            JdbcTemplate jdbc = new JdbcTemplate(connection);
+            jdbc.execute("SET SESSION check_constraint_checks = 0");
+            assertThat(jdbc.update(sql)).isEqualTo(1);
+        } finally {
+            connection.destroy();
+        }
     }
 
     /** 앞 줄과 이어지지 않거나 저장된 값으로 계산한 해시가 다른 줄 */
