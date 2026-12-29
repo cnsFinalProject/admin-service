@@ -332,14 +332,15 @@ class MemberQueryIntegrationTest {
     }
 
     @Test
-    void 검색어가_없거나_회원번호가_맞지_않으면_400이고_user를_부르지_않는다() throws Exception {
+    void 검색어가_없거나_회원번호가_맞지_않으면_400이고_user를_부르지_않는다(CapturedOutput output) throws Exception {
         long operatorId = login("ADMIN");
         answer(exchange -> reply(exchange, 200, FOUND));
 
         assertCode(call(operatorId, get(MEMBERS)), 400, "VALIDATION_FAILED");
         assertCode(call(operatorId, get(MEMBERS).param("q", "  ")), 400, "VALIDATION_FAILED");
         assertCode(call(operatorId, get(MEMBERS + "/0")), 400, "VALIDATION_FAILED");
-        assertCode(call(operatorId, get(MEMBERS + "/abc")), 400, "VALIDATION_FAILED");
+        assertCode(call(operatorId, get(MEMBERS + "/leakprobe")), 400, "VALIDATION_FAILED");
+        assertThat(output).contains("userId").doesNotContain("leakprobe");
         assertThat(USER_CALLS).isEmpty();
         assertThat(logs()).isEmpty();
     }
