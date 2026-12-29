@@ -270,7 +270,7 @@ class AuditLogIntegrationTest {
                 return Duration.ofNanos(System.nanoTime() - startedAt);
             };
             for (Future<Duration> took : threads.invokeAll(List.of(blocked, blocked))) {
-                assertThat(took.get()).isLessThan(Duration.ofSeconds(10));
+                assertThat(took.get()).isLessThan(Duration.ofSeconds(6));
             }
             // 잠금이 풀리기 전에 이미 DB에서 끝나 있어야 나중에 저장되지 않는다
             assertThat(root.queryForObject(
