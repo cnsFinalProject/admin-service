@@ -1,0 +1,264 @@
+package com.br.admin;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.br.admin.entity.AuditLog;
+import com.br.admin.repository.AuditLogRepository;
+import com.br.admin.service.AdminErrorCode;
+import com.br.admin.service.AuditEntry;
+import com.br.admin.service.AuditEntry.ContractFilter;
+import com.br.admin.service.AuditEntry.ReturnRetryCause;
+import com.br.admin.service.AuditEntry.ViewResult;
+import com.br.admin.service.AuditLogService;
+import com.br.common.error.BusinessException;
+import com.br.common.web.TraceIdFilter;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.Bean;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistrar;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.mariadb.MariaDBContainer;
+import org.testcontainers.utility.DockerImageName;
+import tools.jackson.databind.json.JsonMapper;
+
+/** 배포와 같이 표는 다른 계정이 만들고, 서비스는 감사 기록을 고치거나 지울 수 없는 admin_app으로 붙는다. */
+@ActiveProfiles("test")
+@SpringBootTest
+@ExtendWith(OutputCaptureExtension.class)
+@DisplayName("활동 기록 저장(F-ADM-07)")
+class AuditLogIntegrationTest {
+
+    private static final String TRACE_ID = "it-trace-1";
+
+    @Autowired
+    private AuditLogService service;
+    @Autowired
+    private AuditLogRepository repository;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+    @Autowired
+    private JsonMapper jsonMapper;
+    /** 서비스가 쓰는 admin_app 계정 */
+    @Autowired
+    private JdbcTemplate app;
+    @Autowired
+    private MariaDBContainer mariaDb;
+
+    private JdbcTemplate root;
+    private long operatorId;
+
+    @BeforeEach
+    void 기록을_비우고_운영자를_넣는다() {
+        root = new JdbcTemplate(new DriverManagerDataSource(mariaDb.getJdbcUrl(), "root", mariaDb.getPassword()));
+        root.update("DELETE FROM tb_adt_log_l");
+        root.update("DELETE FROM tb_optr_m");
+        root.update("""
+            INSERT INTO tb_optr_m (lgn_id, pswd_hash, optr_nm, role_cd, stts_cd, aprv_dt)
+            VALUES ('it-audit', 'not-a-hash', '시험운영자', 'ADMIN', 'ACTIVE', CURRENT_TIMESTAMP(3))
+            """);
+        operatorId = root.queryForObject("SELECT sn FROM tb_optr_m", Long.class);
+        MDC.put(TraceIdFilter.MDC_KEY, TRACE_ID);
+    }
+
+    @AfterEach
+    void traceId를_지운다() {
+        MDC.remove(TraceIdFilter.MDC_KEY);
+    }
+
+    @Test
+    void 행위마다_명세에_정한_칸과_상세_내용으로_저장한다() {
+        service.record(AuditEntry.memberSearch(operatorId, false));
+        service.record(AuditEntry.memberView(operatorId, 31L, true));
+        service.record(AuditEntry.contractSearch(operatorId,
+            List.of(ContractFilter.TO, ContractFilter.CONTRACT_NO, ContractFilter.TO), true));
+        service.record(AuditEntry.contractSearch(operatorId, Set.of(), true));
+        service.record(AuditEntry.contractView(operatorId, 41L, ViewResult.PARTIAL));
+        service.record(AuditEntry.transferFound(operatorId, "T-20270131-0193"));
+        service.record(AuditEntry.transferNotFound(operatorId));
+        service.record(AuditEntry.returnRetryRequested(operatorId, 51L, "계좌 정지를 풀었다고 확인"));
+        service.record(AuditEntry.returnRetryAccepted(operatorId, 51L));
+        for (ReturnRetryCause cause : ReturnRetryCause.values()) {
+            service.record(AuditEntry.returnRetryNotAccepted(operatorId, 51L, cause));
+        }
+
+        String trace = "\"traceId\":\"" + TRACE_ID + "\"}";
+        assertThat(root.query(
+            "SELECT act_cd, trgt_type_cd, trgt_id, dtl_cn, rsn_cn FROM tb_adt_log_l ORDER BY sn",
+            (rs, n) -> String.join("|", rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
+                String.valueOf(rs.getString(5)))))
+            .containsExactly(
+                "MEMBER_SEARCH|MEMBER|LIST|{\"filters\":[\"q\"],\"result\":\"NOT_FOUND\"," + trace + "|null",
+                "MEMBER_VIEW|MEMBER|31|{\"result\":\"FOUND\"," + trace + "|null",
+                "CONTRACT_SEARCH|CONTRACT|LIST|{\"filters\":[\"contractNo\",\"to\"],\"result\":\"FOUND\"," + trace + "|null",
+                "CONTRACT_SEARCH|CONTRACT|LIST|{\"filters\":[],\"result\":\"FOUND\"," + trace + "|null",
+                "CONTRACT_VIEW|CONTRACT|41|{\"result\":\"PARTIAL\"," + trace + "|null",
+                "TRANSFER_VIEW|TRANSFER|T-20270131-0193|{\"result\":\"FOUND\"," + trace + "|null",
+                "TRANSFER_VIEW|TRANSFER|LIST|{\"result\":\"NOT_FOUND\"," + trace + "|null",
+                "RETURN_RETRY_REQUESTED|TRANSFER|51|{" + trace + "|계좌 정지를 풀었다고 확인",
+                "RETURN_RETRY_ACCEPTED|TRANSFER|51|{" + trace + "|null",
+                "RETURN_RETRY_FAILED|TRANSFER|51|{\"cause\":\"INVALID_STATE\"," + trace + "|null",
+                "RETURN_RETRY_FAILED|TRANSFER|51|{\"cause\":\"TRADE_503\"," + trace + "|null",
+                "RETURN_RETRY_FAILED|TRANSFER|51|{\"cause\":\"CONNECT_FAILED\"," + trace + "|null",
+                "RETURN_RETRY_UNKNOWN|TRANSFER|51|{\"cause\":\"TIMEOUT\"," + trace + "|null",
+                "RETURN_RETRY_UNKNOWN|TRANSFER|51|{\"cause\":\"TRADE_500\"," + trace + "|null");
+    }
+
+    @Test
+    void 운영자_번호와_UTC_시각을_채우고_회원_번호는_비운다() {
+        Instant before = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        long logId = service.record(AuditEntry.memberView(operatorId, 31L, true));
+        Instant after = Instant.now();
+
+        Map<String, Object> row = root.queryForMap("""
+            SELECT actr_type_cd, actr_sn, optr_sn, frst_rgtr_id, last_mdfr_id, CAST(crt_dt AS CHAR) AS crt_dt
+            FROM tb_adt_log_l WHERE sn = ?
+            """, logId);
+        assertThat(row).containsEntry("actr_type_cd", "OPERATOR")
+            .containsEntry("actr_sn", null)
+            .containsEntry("optr_sn", operatorId)
+            .containsEntry("frst_rgtr_id", "OPTR:" + operatorId)
+            .containsEntry("last_mdfr_id", "OPTR:" + operatorId);
+        Instant saved = LocalDateTime.parse(row.get("crt_dt").toString().replace(' ', 'T')).toInstant(ZoneOffset.UTC);
+        assertThat(saved).isBetween(before, after);
+    }
+
+    @Test
+    void 저장한_값을_다시_읽어_해시가_맞고_중간을_고치면_어긋난다() {
+        long first = service.record(AuditEntry.returnRetryRequested(operatorId, 51L, "한글 이유 😀"));
+        long second = service.record(AuditEntry.returnRetryAccepted(operatorId, 51L));
+
+        assertThat(brokenRows()).isEmpty();
+
+        root.update("UPDATE tb_adt_log_l SET rsn_cn = '바꾼 이유' WHERE sn = ?", first);
+        assertThat(brokenRows()).containsExactly(first);
+
+        root.update("DELETE FROM tb_adt_log_l WHERE sn = ?", first);
+        assertThat(brokenRows()).containsExactly(second);
+    }
+
+    @Test
+    void 여러_서버가_동시에_저장해도_빠지거나_갈라지지_않는다() throws Exception {
+        // 서버 둘을 흉내 낸다. 잠금은 서버마다 따로라 앞 해시가 부딪힐 수 있다
+        AuditLogService otherServer = new AuditLogService(repository, transactionManager, jsonMapper, Clock.systemUTC());
+        List<Callable<Long>> calls = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            AuditLogService server = i % 2 == 0 ? service : otherServer;
+            calls.add(() -> server.record(AuditEntry.memberSearch(operatorId, true)));
+        }
+
+        List<Long> saved = new ArrayList<>();
+        ExecutorService threads = Executors.newFixedThreadPool(8);
+        try {
+            for (Future<Long> result : threads.invokeAll(calls)) {
+                saved.add(result.get());
+            }
+        } finally {
+            threads.shutdownNow();
+        }
+
+        assertThat(saved).hasSize(40).doesNotHaveDuplicates();
+        assertThat(root.queryForObject("SELECT COUNT(*) FROM tb_adt_log_l", Long.class)).isEqualTo(40);
+        assertThat(brokenRows()).isEmpty();
+    }
+
+    @Test
+    void 부른_쪽의_트랜잭션이_취소돼도_기록은_남는다() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            service.record(AuditEntry.memberSearch(operatorId, true));
+            status.setRollbackOnly();
+        });
+
+        assertThat(root.queryForObject("SELECT COUNT(*) FROM tb_adt_log_l", Long.class)).isEqualTo(1);
+    }
+
+    @Test
+    void 없는_운영자나_이유가_빈_재반환은_저장되지_않고_AUDIT_LOG_FAILED다(CapturedOutput output) {
+        assertAuditLogFailed(() -> service.record(AuditEntry.memberSearch(operatorId + 1000, true)));
+        assertAuditLogFailed(() -> service.record(AuditEntry.returnRetryRequested(operatorId, 51L, " ")));
+        assertAuditLogFailed(() -> service.record(
+            AuditEntry.returnRetryRequested(operatorId, 51L, "leakprobe".repeat(30))));
+
+        assertThat(root.queryForObject("SELECT COUNT(*) FROM tb_adt_log_l", Long.class)).isZero();
+        assertThat(output).contains("활동 기록을 저장하지 못함").doesNotContain("leakprobe");
+    }
+
+    @Test
+    void 서비스의_DB_계정으로는_기록을_고치거나_지울_수_없다() {
+        long logId = service.record(AuditEntry.memberSearch(operatorId, true));
+
+        assertThat(app.queryForObject("SELECT CURRENT_USER()", String.class)).startsWith("admin_app@");
+        assertThatThrownBy(() -> app.update("UPDATE tb_adt_log_l SET rsn_cn = '바꿈' WHERE sn = ?", logId))
+            .rootCause().hasMessageContaining("command denied");
+        assertThatThrownBy(() -> app.update("DELETE FROM tb_adt_log_l WHERE sn = ?", logId))
+            .rootCause().hasMessageContaining("command denied");
+    }
+
+    /** 앞 줄과 이어지지 않거나 저장된 값으로 계산한 해시가 다른 줄 */
+    private List<Long> brokenRows() {
+        List<Long> broken = new ArrayList<>();
+        String previousHash = AuditLog.FIRST_PREVIOUS_HASH;
+        for (long id : root.queryForList("SELECT sn FROM tb_adt_log_l ORDER BY sn", Long.class)) {
+            AuditLog log = repository.findById(id).orElseThrow();
+            if (!log.getPreviousHash().equals(previousHash) || !log.getHash().equals(log.calculateHash())) {
+                broken.add(id);
+            }
+            previousHash = log.getHash();
+        }
+        return broken;
+    }
+
+    private static void assertAuditLogFailed(ThrowingCallable call) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(BusinessException.class,
+            e -> assertThat(e.getErrorCode()).isEqualTo(AdminErrorCode.AUDIT_LOG_FAILED));
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class AdminAppAccountConfiguration {
+
+        @Bean
+        MariaDBContainer mariaDbContainer() {
+            return new MariaDBContainer(DockerImageName.parse("mariadb:11.4"))
+                .withUsername("root")
+                .withInitScript("db/admin-app-user.sql");
+        }
+
+        @Bean
+        DynamicPropertyRegistrar databaseProperties(MariaDBContainer mariaDb) {
+            return registry -> {
+                registry.add("spring.datasource.url", mariaDb::getJdbcUrl);
+                registry.add("spring.datasource.username", () -> "admin_app");
+                registry.add("spring.datasource.password", () -> "test-only");
+                registry.add("spring.flyway.user", () -> "root");
+                registry.add("spring.flyway.password", mariaDb::getPassword);
+            };
+        }
+    }
+}

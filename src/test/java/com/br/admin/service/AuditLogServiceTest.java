@@ -1,0 +1,90 @@
+package com.br.admin.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import com.br.admin.entity.AuditLog;
+import com.br.admin.repository.AuditLogRepository;
+import com.br.common.error.BusinessException;
+import java.time.Clock;
+import java.util.Optional;
+import org.hibernate.exception.ConstraintViolationException;
+import org.hibernate.exception.ConstraintViolationException.ConstraintKind;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.PlatformTransactionManager;
+import tools.jackson.databind.json.JsonMapper;
+
+@DisplayName("활동 기록을 저장하지 못할 때")
+class AuditLogServiceTest {
+
+    private final AuditLogRepository repository = mock(AuditLogRepository.class);
+    private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
+    private final AuditLogService service =
+        new AuditLogService(repository, transactions, JsonMapper.builder().build(), Clock.systemUTC());
+
+    @Test
+    void 다른_서버가_먼저_저장하면_마지막_기록을_다시_읽어_저장한다() {
+        AuditLog saved = mock(AuditLog.class);
+        when(saved.getId()).thenReturn(12L);
+        when(repository.findFirstByOrderByIdDesc()).thenReturn(Optional.empty());
+        DataIntegrityViolationException duplicate = violation(ConstraintKind.UNIQUE);
+        when(repository.save(any())).thenThrow(duplicate).thenReturn(saved);
+
+        assertThat(service.record(AuditEntry.memberSearch(7L, true))).isEqualTo(12L);
+        verify(repository, times(2)).findFirstByOrderByIdDesc();
+    }
+
+    @Test
+    void 정한_횟수만큼_해도_안_되면_503_AUDIT_LOG_FAILED다() {
+        when(repository.findFirstByOrderByIdDesc()).thenReturn(Optional.empty());
+        DataIntegrityViolationException duplicate = violation(ConstraintKind.UNIQUE);
+        when(repository.save(any())).thenThrow(duplicate);
+
+        assertAuditLogFailed();
+        verify(repository, times(AuditLogService.MAX_ATTEMPTS)).save(any());
+    }
+
+    @Test
+    void DB_규칙에_걸린_기록은_다시_해_보지_않고_거절한다() {
+        when(repository.findFirstByOrderByIdDesc()).thenReturn(Optional.empty());
+        DataIntegrityViolationException check = violation(ConstraintKind.CHECK);
+        when(repository.save(any())).thenThrow(check);
+
+        assertAuditLogFailed();
+        verify(repository, times(1)).save(any());
+    }
+
+    @Test
+    void DB에_연결하지_못해도_503_AUDIT_LOG_FAILED이고_다음_저장을_막지_않는다() {
+        when(transactions.getTransaction(any())).thenThrow(new CannotCreateTransactionException("down"));
+
+        assertAuditLogFailed();
+        assertAuditLogFailed();
+        verifyNoInteractions(repository);
+    }
+
+    /** 실제 DB에서 Spring이 던지는 모양과 같다(AuditLogIntegrationTest의 동시 저장에서 확인) */
+    private static DataIntegrityViolationException violation(ConstraintKind kind) {
+        ConstraintViolationException cause = mock(ConstraintViolationException.class);
+        when(cause.getKind()).thenReturn(kind);
+        return new DataIntegrityViolationException("violation", cause);
+    }
+
+    private void assertAuditLogFailed() {
+        assertThatThrownBy(() -> service.record(AuditEntry.memberSearch(7L, true)))
+            .isInstanceOfSatisfying(BusinessException.class, e -> {
+                assertThat(e.getErrorCode()).isEqualTo(AdminErrorCode.AUDIT_LOG_FAILED);
+                assertThat(e.getErrorCode().status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+            });
+    }
+}
