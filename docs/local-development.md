@@ -25,7 +25,7 @@ macOS·Linux에서는 `./gradlew build`, `./gradlew bootRun`을 사용합니다.
 
 표는 Flyway가 만든다. 서비스가 켜질 때 `src/main/resources/db/migration`의 파일을 차례로 올린다(공통 표가 없어 V1부터 이 서비스의 표).
 
-1. infrastructure 저장소 `local` 폴더에서 `docker compose up -d mariadb`로 앱 DB를 띄운다. 처음이거나 DB 계정이 바뀐 뒤라면 그 폴더 README의 "표가 바뀌었을 때" 절 순서로 볼륨을 다시 만든다.
+1. infrastructure 저장소 `local` 폴더에서 `docker compose up -d mariadb valkey`로 앱 DB와 Valkey(관리자 로그인 상태)를 띄운다. 처음이거나 DB 계정이 바뀐 뒤라면 그 폴더 README의 "표가 바뀌었을 때" 절 순서로 볼륨을 다시 만든다.
 2. `local` 프로필과 DB 비밀번호를 주고 실행한다. 비밀번호는 infrastructure `local/.env`의 `LOCAL_DB_PASSWORD` 값이다. DB 포트를 바꿨다면 `LOCAL_DB_PORT`도 준다.
    - IntelliJ: 실행 설정의 Active profiles에 `local`, Environment variables에 `LOCAL_DB_PASSWORD=<값>`
    - 명령줄: `$env:LOCAL_DB_PASSWORD='<값>'; .\gradlew.bat bootRun --args='--spring.profiles.active=local'`
@@ -33,6 +33,14 @@ macOS·Linux에서는 `./gradlew build`, `./gradlew bootRun`을 사용합니다.
 
 - Compose 없이 띄우려면 테스트 쪽 `TestAdminServiceApplication`을 실행한다(명령줄 `.\gradlew.bat bootTestRun`). Docker로 임시 MariaDB를 띄워 같은 파일을 올린다.
 - migration 파일은 DB 담당이 원본 스키마에서 만든다. develop에 들어간 파일은 고치지 않는다(이미 올린 DB가 체크섬이 달라 뜨지 않는다). 표를 바꿔야 하면 DB 담당에게 요청하고, 바뀐 부분은 `V2__설명.sql`처럼 새 번호 파일로 더한다.
+
+## 관리자 로그인 (로컬)
+
+- 관리자 토큰은 `JWT_ADMIN_PRIVATE_KEY_LOCATION`의 개인 키로 서명한다. `local` 프로필은 infrastructure `local/.env`에서 읽고, 없으면 임시 키를 만든다. 임시 키로 만든 토큰은 gateway에서 401이 된다.
+- `local`, `test`가 아닌 프로필은 이 값이 없으면 뜨지 않는다.
+- `.env.example`을 복사만 해서 키 경로가 예시 값(`<내계정>`)이면 `local`도 뜨지 않는다. infrastructure `local`에서 `./init-local-keys.sh`를 돌리면 키와 경로가 채워진다.
+- Valkey는 비워 두면 `localhost:6379`에 TLS 없이 붙는다. Valkey에 연결하지 못하면 관리자 API와 `/actuator/health`는 모두 503이다.
+- 관리자 API(`/api/v1/admin/**`)를 새로 만들면 로그인 확인은 저절로 걸린다. 역할을 제한하려면 메서드에 `@AllowedRoles`를 붙인다.
 
 ## 환경 변수와 배포
 
