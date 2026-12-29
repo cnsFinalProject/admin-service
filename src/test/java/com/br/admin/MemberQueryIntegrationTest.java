@@ -11,6 +11,10 @@ import com.sun.net.httpserver.HttpServer;
 import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.time.Duration;
@@ -31,8 +35,10 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -46,7 +52,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 /** 실제 MariaDB와 Valkey에, user-service 자리에는 INT-USR-06처럼 답하는 HTTP 서버를 둔다. */
 @ActiveProfiles("test")
 @Import(TestcontainersConfiguration.class)
-@SpringBootTest(properties = "SERVICE_TOKEN=it-service-token")
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = "SERVICE_TOKEN=it-service-token")
 @AutoConfigureMockMvc
 @ExtendWith(OutputCaptureExtension.class)
 @DisplayName("회원 조회(API-ADM-03, 11)")
@@ -72,6 +78,8 @@ class MemberQueryIntegrationTest {
     private static volatile HttpHandler userAnswer;
     private static final List<String> USER_CALLS = new ArrayList<>();
 
+    @LocalServerPort
+    private int port;
     @Autowired
     private MockMvc mvc;
     @Autowired
@@ -227,6 +235,30 @@ class MemberQueryIntegrationTest {
         answer(exchange -> reply(exchange, userStatus, NOT_FOUND.replace("MEMBER_NOT_FOUND", userCode)));
 
         assertCode(call(operatorId, get(MEMBERS + "/31")), userStatus, userCode);
+        assertThat(logs()).isEmpty();
+    }
+
+    /** 글자를 푸는 것은 Tomcat이라 MockMvc로는 볼 수 없어 실제 서버에 보낸다. */
+    @Test
+    void 글자가_깨진_검색어는_400이고_로그에_남기지_않는다(CapturedOutput output) throws Exception {
+        long operatorId = login("ADMIN");
+        answer(exchange -> reply(exchange, 200, FOUND));
+
+        HttpResponse<String> response;
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            response = client.send(
+                HttpRequest.newBuilder(URI.create("http://localhost:" + port + MEMBERS + "?q=leakprobe%FF"))
+                    .header("X-User-Id", String.valueOf(operatorId))
+                    .header("X-User-Role", "ADMIN")
+                    .header("X-Session-Id", SESSION_ID)
+                    .build(),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        }
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(JsonPath.<String>read(response.body(), "$.code")).isEqualTo("VALIDATION_FAILED");
+        assertThat(output).contains("VALIDATION_FAILED").doesNotContain("leakprobe");
+        assertThat(USER_CALLS).isEmpty();
         assertThat(logs()).isEmpty();
     }
 
