@@ -18,6 +18,7 @@ import org.hibernate.exception.ConstraintViolationException;
 import org.hibernate.exception.ConstraintViolationException.ConstraintKind;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.CannotCreateTransactionException;
@@ -52,6 +53,27 @@ class AuditLogServiceTest {
 
         assertAuditLogFailed();
         verify(repository, times(AuditLogService.MAX_ATTEMPTS)).save(any());
+    }
+
+    @Test
+    void 교착으로_취소되면_같은_횟수_안에서_다시_한다() {
+        when(repository.findFirstByOrderByIdDesc()).thenReturn(Optional.empty());
+        when(repository.save(any())).thenThrow(new CannotAcquireLockException("deadlock"));
+
+        assertAuditLogFailed();
+        verify(repository, times(AuditLogService.MAX_ATTEMPTS)).save(any());
+    }
+
+    @Test
+    void 오래_기다리다_실패하면_횟수가_남아도_그만한다() {
+        when(repository.findFirstByOrderByIdDesc()).thenReturn(Optional.empty());
+        when(repository.save(any())).thenAnswer(call -> {
+            Thread.sleep(AuditLogService.RETRY_LIMIT);
+            throw new CannotAcquireLockException("lock wait timeout");
+        });
+
+        assertAuditLogFailed();
+        verify(repository, times(1)).save(any());
     }
 
     @Test

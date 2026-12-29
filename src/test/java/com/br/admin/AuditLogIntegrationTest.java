@@ -165,6 +165,28 @@ class AuditLogIntegrationTest {
     }
 
     @Test
+    void DB_교착으로_취소된_저장은_다시_해서_남긴다() {
+        // 연결마다 첫 저장을 교착 오류(1213)로 취소시킨다. 변수는 취소돼도 연결에 남는다
+        root.execute("""
+            CREATE TRIGGER it_deadlock BEFORE INSERT ON tb_adt_log_l FOR EACH ROW
+            BEGIN
+              IF @it_deadlock IS NULL THEN
+                SET @it_deadlock = 1;
+                SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO = 1213, MESSAGE_TEXT = 'Deadlock found';
+              END IF;
+            END
+            """);
+        try {
+            long logId = service.record(AuditEntry.memberSearch(operatorId, true));
+
+            assertThat(root.queryForList("SELECT sn FROM tb_adt_log_l", Long.class)).containsExactly(logId);
+            assertThat(brokenRows()).isEmpty();
+        } finally {
+            root.execute("DROP TRIGGER it_deadlock");
+        }
+    }
+
+    @Test
     void 여러_서버가_동시에_저장해도_빠지거나_갈라지지_않는다() throws Exception {
         // 서버 둘을 흉내 낸다. 잠금은 서버마다 따로라 앞 해시가 부딪힐 수 있다
         AuditLogService otherServer = new AuditLogService(repository, transactionManager, jsonMapper, Clock.systemUTC());

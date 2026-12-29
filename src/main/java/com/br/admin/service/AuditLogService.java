@@ -5,6 +5,7 @@ import com.br.admin.repository.AuditLogRepository;
 import com.br.common.error.BusinessException;
 import com.br.common.web.TraceIdFilter;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
@@ -14,6 +15,7 @@ import org.hibernate.exception.ConstraintViolationException;
 import org.hibernate.exception.ConstraintViolationException.ConstraintKind;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -26,13 +28,17 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>조회는 「맡은 서비스에서 조회 → record → 결과를 줌」, 재반환은 「record → 실행 → 결과를 record」 순서로 부른다.
  * 맡은 서비스가 답하지 않아 실패한 조회는 남기지 않는다.
+ *
+ * <p>트랜잭션 밖에서 부른다. 기록은 새 트랜잭션에서 저장하므로, 안에서 부르면 요청 하나가 DB 연결을 두 개 쓴다.
  */
 @Slf4j
 @Service
 public class AuditLogService {
 
-    /** 다른 admin 서버가 먼저 저장해 앞 기록이 바뀌었을 때 다시 해 보는 횟수(처음 포함) */
+    /** 다른 admin 서버와 부딪혀 저장되지 않았을 때 해 보는 횟수(처음 포함) */
     static final int MAX_ATTEMPTS = 20;
+    /** 이 시간이 지나면 횟수가 남아도 그만한다. DB 잠금을 오래 기다리다 실패한 저장을 되풀이하지 않게 한다. */
+    static final Duration RETRY_LIMIT = Duration.ofSeconds(3);
     static final long LOCK_WAIT_SECONDS = 3;
 
     private final AuditLogRepository auditLogRepository;
@@ -72,23 +78,29 @@ public class AuditLogService {
         }
     }
 
-    /** 앞 해시는 유일해서, 다른 서버가 같은 기록 뒤에 먼저 이으면 중복 오류가 난다. 그때는 마지막 기록부터 다시 읽는다. */
+    /**
+     * 앞 해시는 유일해서, 다른 서버가 같은 기록 뒤에 먼저 이으면 중복 오류가 난다. 동시에 저장하다 교착으로 취소될 수도 있다.
+     * 둘 다 저장되지 않은 것이 확실하므로 마지막 기록부터 다시 읽어 저장한다.
+     */
     private long saveWithRetry(AuditEntry entry, String detail) {
+        long startedAt = System.nanoTime();
         for (int attempt = 1; ; attempt++) {
             try {
                 return newTransaction.execute(status -> append(entry, detail));
-            } catch (DataIntegrityViolationException e) {
-                if (!isDuplicate(e) || attempt == MAX_ATTEMPTS) {
+            } catch (DataIntegrityViolationException | PessimisticLockingFailureException e) {
+                boolean timeOver = System.nanoTime() - startedAt >= RETRY_LIMIT.toNanos();
+                if (!isCollision(e) || attempt == MAX_ATTEMPTS || timeOver) {
                     throw e;
                 }
-                log.info("다른 활동 기록이 먼저 저장돼 다시 함: attempt={}", attempt);
+                log.info("다른 활동 기록과 부딪혀 다시 함: attempt={}", attempt);
             }
         }
     }
 
-    /** 유일 제약에 걸린 것만 다시 한다. CHECK나 FK에 걸린 기록은 다시 해도 저장되지 않는다. */
-    private static boolean isDuplicate(DataIntegrityViolationException e) {
-        return e.getCause() instanceof ConstraintViolationException cause && cause.getKind() == ConstraintKind.UNIQUE;
+    /** 유일 제약과 DB 잠금(교착)에 걸린 것만 다시 한다. CHECK나 FK에 걸린 기록은 다시 해도 저장되지 않는다. */
+    private static boolean isCollision(DataAccessException e) {
+        return e instanceof PessimisticLockingFailureException
+            || e.getCause() instanceof ConstraintViolationException cause && cause.getKind() == ConstraintKind.UNIQUE;
     }
 
     private long append(AuditEntry entry, String detail) {
