@@ -317,6 +317,26 @@ class AuditLogIntegrationTest {
     }
 
     @Test
+    void DB가_멈추면_연결을_확인하는_시간까지_합쳐_3초쯤에_실패한다() throws Exception {
+        service.record(AuditEntry.memberSearch(operatorId, true));
+        // 방금 쓴 연결은 0.5초 동안 확인 없이 다시 준다
+        Thread.sleep(700);
+        Duration took;
+        mariaDb.getDockerClient().pauseContainerCmd(mariaDb.getContainerId()).exec();
+        try {
+            long startedAt = System.nanoTime();
+            assertAuditLogFailed(() -> service.record(AuditEntry.memberView(operatorId, 31L, true)));
+            took = Duration.ofNanos(System.nanoTime() - startedAt);
+        } finally {
+            mariaDb.getDockerClient().unpauseContainerCmd(mariaDb.getContainerId()).exec();
+        }
+
+        assertThat(took).isLessThan(Duration.ofMillis(4500));
+        long logId = service.record(AuditEntry.memberSearch(operatorId, true));
+        assertThat(root.queryForList("SELECT sn FROM tb_adt_log_l ORDER BY sn", Long.class)).hasSize(2).endsWith(logId);
+    }
+
+    @Test
     void 부른_쪽의_트랜잭션이_취소돼도_기록은_남는다() {
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             service.record(AuditEntry.memberSearch(operatorId, true));

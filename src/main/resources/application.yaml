@@ -7,6 +7,8 @@ spring:
       connection-init-sql: SET time_zone = '+00:00'
       # 연결이 모두 쓰이는 중이면 3초만 기다린다. 기본값 30초는 gateway의 응답 제한 10초보다 길다
       connection-timeout: 3000
+      # 쓰던 연결이 살아 있는지 확인하는 시간. 기본값 5초는 위 3초보다 길어, DB가 멈추면 5초를 기다리게 된다
+      validation-timeout: 1000
   jpa:
     open-in-view: false
   cloud:
