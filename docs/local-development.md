@@ -36,6 +36,7 @@ macOS·Linux에서는 `./gradlew build`, `./gradlew bootRun`을 사용합니다.
 
 ## 관리자 로그인 (로컬)
 
+- 로그인할 운영자 계정과 비밀번호를 정하는 곳은 [README](../README.md#로컬에서-관리자-로그인)에 있다.
 - 관리자 토큰은 `JWT_ADMIN_PRIVATE_KEY_LOCATION`의 개인 키로 서명한다. `local` 프로필은 infrastructure `local/.env`에서 읽고, 없으면 임시 키를 만든다. 임시 키로 만든 토큰은 gateway에서 401이 된다.
 - `local`, `test`가 아닌 프로필은 이 값이 없으면 뜨지 않는다.
 - `.env.example`을 복사만 해서 키 경로가 예시 값(`<내계정>`)이면 `local`도 뜨지 않는다. infrastructure `local`에서 `./init-local-keys.sh`를 돌리면 키와 경로가 채워진다.

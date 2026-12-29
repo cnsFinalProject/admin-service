@@ -26,6 +26,21 @@
 - [회의록](docs/meetings/README.md) · 이 서비스에 영향을 주는 결정과 후속 작업
 - [회고](docs/retro/README.md) · 이 서비스의 구현·연동·검증 회고
 
+## 로컬에서 관리자 로그인
+
+1. infrastructure 저장소의 `local/.env`에 `SEED_OPERATOR_PASSWORD=<로컬에서만 쓸 비밀번호>` 한 줄을 더한다. 따옴표 없이 적고, 다른 곳에서 쓰는 비밀번호는 쓰지 않는다. 저장소를 나란히 두지 않았으면 실행 설정의 환경 변수로 준다.
+2. `local` 프로필로 켠다([로컬 실행 및 설정](docs/local-development.md)). 아래 계정 가운데 없는 것만 들어간다. 비밀번호는 모두 1의 값이다.
+
+| 아이디 | 역할 | 상태 | 로그인 |
+| --- | --- | --- | --- |
+| `seed-admin` | `ADMIN` | `ACTIVE` | 됨 |
+| `seed-risk` | `RISK_MANAGER` | `ACTIVE` | 됨 |
+| `seed-viewer` | `VIEWER` | `ACTIVE` | 됨 |
+| `seed-pending` | `VIEWER` | `PENDING` | 안 됨 |
+| `seed-disabled` | `ADMIN` | `DISABLED` | 안 됨 |
+
+이미 있는 계정은 고치지 않으므로, 나중에 `.env`의 값을 바꿔도 비밀번호는 처음 값 그대로다. `local`이 아닌 프로필에는 이 계정이 들어가지 않는다.
+
 ## AI에 붙여넣을 작업 시작 문구
 
 ```text
