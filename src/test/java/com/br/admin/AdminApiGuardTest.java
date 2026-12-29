@@ -39,6 +39,9 @@ class AdminApiGuardTest {
                 continue;
             }
             RequestMappingInfo info = api.getKey();
+            // 메서드를 적지 않으면 모든 메서드로 열려 아래 반복에서 빠진다
+            assertThat(info.getMethodsCondition().getMethods())
+                .as("HTTP 메서드를 적지 않은 API: %s", api.getValue()).isNotEmpty();
             for (String pattern : info.getPatternValues()) {
                 for (RequestMethod method : info.getMethodsCondition().getMethods()) {
                     (isGuarded(method, pattern) ? guarded : open).add(method + " " + pattern);
