@@ -45,6 +45,17 @@ class ServiceHealthPropertiesTest {
     }
 
     @Test
+    void 회원_조회와_user_상태_확인은_같은_주소를_쓴다() {
+        context.withPropertyValues("spring.profiles.active=local").run(it ->
+            assertThat(it.getEnvironment().getProperty("br.user.base-url")).isEqualTo("http://localhost:8089"));
+        context.withPropertyValues("USER_URL=http://other:9000").run(it -> {
+            assertThat(it.getEnvironment().getProperty("br.user.base-url")).isEqualTo("http://other:9000");
+            assertThat(it.getBean(ServiceHealthProperties.class).urls().get("user"))
+                .hasToString("http://other:9000/actuator/health");
+        });
+    }
+
+    @Test
     void https_주소도_받는다() {
         context.withPropertyValues("TRADE_URL=https://other").run(urls(it ->
             assertThat(it.urls().get("trade")).hasToString("https://other/actuator/health")));
