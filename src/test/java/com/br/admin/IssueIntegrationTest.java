@@ -195,6 +195,14 @@ class IssueIntegrationTest {
         assertUnavailable(call(operatorId, get("/api/v1/admin/issues")), "trade", "document");
         assertThat(Duration.ofNanos(System.nanoTime() - startedAt)).isLessThan(Duration.ofMillis(3500));
 
+        trade.answer(exchange -> {
+            exchange.sendResponseHeaders(200, 100);
+            exchange.getResponseBody().flush();
+            StubService.sleep(4000);
+            exchange.close();
+        });
+        assertUnavailable(call(operatorId, get("/api/v1/admin/issues")), "trade", "document");
+
         trade.answer(HttpExchange::close);
         assertUnavailable(call(operatorId, get("/api/v1/admin/issues")), "trade", "document");
 
