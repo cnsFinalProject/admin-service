@@ -9,6 +9,8 @@ import com.br.common.error.CommonErrorCode;
 import feign.FeignException;
 import feign.Response;
 import feign.codec.EncodeException;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.ConnectException;
 import java.net.NoRouteToHostException;
 import java.net.SocketTimeoutException;
@@ -28,7 +30,8 @@ import org.springframework.stereotype.Service;
  * 1.5초까지 요청 기록 → 2.5초까지 trade 호출(연결 1초, 응답 2초) → 6초까지 결과 기록(DB 연결 대기 3초).
  * trade와 DB가 정한 시간 안에 답하거나 끊기면 모두 겹쳐도 9초쯤에 답한다.
  *
- * <p>막지 못하는 경우: 응답 2초는 한 번 읽을 때의 제한이라, trade가 답을 조금씩 나눠 보내면 그보다 길어진다.
+ * <p>막지 못하는 경우: 응답 2초는 한 번 읽을 때의 제한이라, trade가 헤더나 8KB 이하의 길이를 알린 본문을
+ * 조금씩 나눠 보내면 그보다 길어진다. 그 밖의 본문은 1초가 지나면 그만 읽는다.
  * 주소(DNS)를 찾는 시간과 DB 연결이 살아 있는지 확인하는 시간(1초까지)은 위 계산에 없다.
  */
 @Slf4j
@@ -40,6 +43,7 @@ public class ReturnRetryService {
     /** 요청 기록의 저장(1초)까지 합친 시간. 넘으면 운영자가 이미 시간 초과를 봤을 수 있어 돈을 움직이지 않는다. */
     static final Duration CALL_TRADE_WITHIN = Duration.ofMillis(2500);
     static final Duration RECORD_RESULT_WITHIN = Duration.ofSeconds(6);
+    private static final Duration READ_BODY_WITHIN = Duration.ofSeconds(1);
 
     private final TradeReturnRetryClient tradeReturnRetryClient;
     private final AuditLogService auditLogService;
@@ -68,6 +72,7 @@ public class ReturnRetryService {
     private Optional<ReturnRetryCause> callTrade(long operatorId, long transferId) {
         try (Response response = tradeReturnRetryClient.retryReturn(transferId, new TransferReturnRetryRequest(operatorId))) {
             log.info("재반환 trade 응답: transferId={}, status={}", transferId, response.status());
+            readToEnd(response);
             return switch (response.status()) {
                 case 202 -> Optional.empty();
                 case 409 -> Optional.of(ReturnRetryCause.INVALID_STATE);
@@ -86,6 +91,24 @@ public class ReturnRetryService {
             log.warn("재반환 trade 호출 실패: transferId={}, cause={}, status={}, {}", transferId, cause, e.status(),
                 e.getCause() == null ? null : e.getCause().getClass().getSimpleName());
             return Optional.of(cause);
+        } catch (IOException e) {
+            log.warn("재반환 trade 응답의 본문을 끝까지 받지 못함: transferId={}, {}", transferId, e.getClass().getSimpleName());
+            return Optional.of(ReturnRetryCause.TIMEOUT);
+        }
+    }
+
+    /** Feign은 길이를 알고 8KB 이하인 본문만 미리 읽는다. 나머지도 끝까지 와야 답을 받은 것으로 본다. 내용은 쓰지 않는다. */
+    private static void readToEnd(Response response) throws IOException {
+        if (response.body() == null) {
+            return;
+        }
+        long startedAt = System.nanoTime();
+        InputStream body = response.body().asInputStream();
+        byte[] buffer = new byte[1024];
+        while (body.read(buffer) >= 0) {
+            if (System.nanoTime() - startedAt > READ_BODY_WITHIN.toNanos()) {
+                throw new SocketTimeoutException("본문이 정한 시간 안에 끝나지 않음");
+            }
         }
     }
 

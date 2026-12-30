@@ -157,21 +157,62 @@ class ReturnRetryIntegrationTest {
         assertRecorded(operatorId, "RETURN_RETRY_UNKNOWN", "TIMEOUT");
     }
 
-    /** 상태 코드를 받았어도 답이 끝나지 않았으면 접수됐는지 모르는 것으로 본다. */
-    @ParameterizedTest
-    @ValueSource(ints = {202, 503})
-    void trade가_상태_줄만_보내고_본문에서_멈춰도_모름이고_결과_줄을_남긴다(int tradeStatus) throws Exception {
+    /** 상태 코드를 받았어도 답이 끝나지 않았으면 접수됐는지 모르는 것으로 본다. Feign은 길이를 알고 8KB 이하인 본문만 미리 읽는다. */
+    @ParameterizedTest(name = "{0}, 본문 길이 {1}(0은 길이를 알리지 않음)")
+    @CsvSource({"202, 100", "503, 100", "202, 16384", "503, 16384", "202, 0", "409, 0", "503, 0"})
+    void trade가_상태_줄만_보내고_본문에서_멈춰도_모름이고_결과_줄을_남긴다(int tradeStatus, long length) throws Exception {
         long operatorId = login("ADMIN");
         trade.answer(exchange -> {
-            exchange.sendResponseHeaders(tradeStatus, 100);
+            exchange.sendResponseHeaders(tradeStatus, length);
             exchange.getResponseBody().flush();
             StubService.sleep(4000);
             exchange.close();
         });
 
+        long startedAt = System.nanoTime();
         assertResult(retry(operatorId, REASON), 503, "UPSTREAM_UNAVAILABLE", "UNKNOWN");
+        assertThat(tookSince(startedAt)).isLessThan(Duration.ofMillis(3500));
         assertThat(trade.calls).hasSize(1);
         assertRecorded(operatorId, "RETURN_RETRY_UNKNOWN", "TIMEOUT");
+    }
+
+    @Test
+    void trade가_길이를_알리지_않은_본문을_조금씩_나눠_보내면_끝까지_기다리지_않고_모름이다() throws Exception {
+        long operatorId = login("ADMIN");
+        trade.answer(exchange -> {
+            exchange.sendResponseHeaders(202, 0);
+            for (int i = 0; i < 30; i++) {
+                exchange.getResponseBody().write(' ');
+                exchange.getResponseBody().flush();
+                StubService.sleep(200);
+            }
+            exchange.close();
+        });
+
+        long startedAt = System.nanoTime();
+        assertResult(retry(operatorId, REASON), 503, "UPSTREAM_UNAVAILABLE", "UNKNOWN");
+        assertThat(tookSince(startedAt)).isLessThan(Duration.ofSeconds(4));
+        assertThat(trade.calls).hasSize(1);
+        assertRecorded(operatorId, "RETURN_RETRY_UNKNOWN", "TIMEOUT");
+    }
+
+    /** 스프링은 JSON 본문의 길이를 알리지 않고 보낼 때가 많다. */
+    @ParameterizedTest
+    @CsvSource(nullValues = "-", value = {
+        "202, 202, RETURN_RETRY_ACCEPTED, -",
+        "409, 409, RETURN_RETRY_FAILED, INVALID_STATE",
+        "503, 503, RETURN_RETRY_FAILED, TRADE_503"
+    })
+    void 길이를_알리지_않은_본문도_끝까지_오면_상태_코드대로_답한다(int tradeStatus, int status, String action, String cause) throws Exception {
+        long operatorId = login("ADMIN");
+        trade.answer(exchange -> {
+            exchange.sendResponseHeaders(tradeStatus, 0);
+            exchange.getResponseBody().write("{\"code\": \"ANY\"}".getBytes(StandardCharsets.UTF_8));
+            exchange.close();
+        });
+
+        assertThat(retry(operatorId, REASON).getStatus()).isEqualTo(status);
+        assertRecorded(operatorId, action, String.valueOf(cause));
     }
 
     /** JDK의 HTTP 클라이언트는 다시 쓰던 연결이 끊기면 POST도 스스로 다시 보낼 수 있다. */
