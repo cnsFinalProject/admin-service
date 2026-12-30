@@ -17,3 +17,20 @@ spring:
         enabled: ${VALKEY_SSL:true}
       connect-timeout: 1s
       timeout: 1s
+
+br:
+  service-health:
+    # 30초마다 부르는 상태 주소(F-ADM-08). 환경 변수 이름과 기본값은 gateway와 같다
+    urls:
+      gateway: ${GATEWAY_URL:http://gateway-service:8080}/actuator/health
+      user: ${USER_URL:http://user-service:8080}/actuator/health
+      contract: ${CONTRACT_URL:http://contract-service:8080}/actuator/health
+      trade: ${TRADE_URL:http://trade-service:8080}/actuator/health
+      document: ${DOCUMENT_URL:http://document-service:8080}/actuator/health
+      notification: ${NOTIFICATION_URL:http://notification-service:8080}/actuator/health
+      # ai-service(FastAPI)는 /health만 있다
+      ai: ${AI_URL:http://ai-service:8080}/health
+      # 다른 파드가 아니라 자기 자신을 확인한다
+      admin: http://localhost:${server.port:8080}/actuator/health
+    # 관리자 웹이 링크로 열 Grafana 주소. 비어 있으면 응답의 grafana가 null이다
+    grafana-url: ${GRAFANA_URL:}
