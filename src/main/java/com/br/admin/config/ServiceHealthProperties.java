@@ -14,10 +14,11 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 @ConfigurationProperties("br.service-health")
 public record ServiceHealthProperties(Map<String, URI> urls, @DefaultValue("") String grafanaUrl) {
 
-    /** 주소가 비어 있거나 틀리면 「응답 없음」으로 보이지 않고 켜질 때 드러나게 한다. */
+    /** 주소가 비어 있거나 http, https가 아니면 「응답 없음」으로 보이지 않고 켜질 때 드러나게 한다. */
     public ServiceHealthProperties {
         urls.forEach((name, url) -> {
-            if (url.getHost() == null) {
+            boolean http = "http".equalsIgnoreCase(url.getScheme()) || "https".equalsIgnoreCase(url.getScheme());
+            if (!http || url.getHost() == null) {
                 throw new IllegalArgumentException("상태 주소가 맞지 않습니다: br.service-health.urls." + name);
             }
         });

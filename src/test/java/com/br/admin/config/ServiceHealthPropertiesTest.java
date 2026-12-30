@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
@@ -43,6 +45,12 @@ class ServiceHealthPropertiesTest {
     }
 
     @Test
+    void https_주소도_받는다() {
+        context.withPropertyValues("TRADE_URL=https://other").run(urls(it ->
+            assertThat(it.urls().get("trade")).hasToString("https://other/actuator/health")));
+    }
+
+    @Test
     void 주소는_환경마다_바꿀_수_있다() {
         context.withPropertyValues("TRADE_URL=http://other:9000", "GRAFANA_URL=https://grafana.example.com").run(urls(it -> {
             assertThat(it.urls().get("trade")).hasToString("http://other:9000/actuator/health");
@@ -50,9 +58,10 @@ class ServiceHealthPropertiesTest {
         }));
     }
 
-    @Test
-    void 주소가_비어_있으면_켜지지_않고_어느_설정인지_알린다() {
-        context.withPropertyValues("TRADE_URL=").run(it ->
+    @ParameterizedTest
+    @ValueSource(strings = {"", "htp://trade-service:8080", "ftp://trade-service:8080", "trade-service:8080"})
+    void 주소가_비었거나_http가_아니면_켜지지_않고_어느_설정인지_알린다(String url) {
+        context.withPropertyValues("TRADE_URL=" + url).run(it ->
             assertThat(it).getFailure().rootCause().hasMessageContaining("br.service-health.urls.trade"));
     }
 

@@ -86,14 +86,15 @@ class ServiceHealthIntegrationTest {
     void 켜지면_저절로_확인을_시작한다() throws Exception {
         long operatorId = login("VIEWER");
         long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
-        String user;
+        // 첫 답이 느리면 확인 전일 수 있어 상태가 아니라 확인한 시각을 본다
+        String checkedAt;
         do {
             Thread.sleep(200);
-            user = JsonPath.<List<String>>read(
-                call(operatorId, "ADMIN").getContentAsString(), "$.services[?(@.name == 'user')].status").getFirst();
-        } while (!user.equals("UP") && System.nanoTime() < deadline);
+            checkedAt = JsonPath.<List<String>>read(
+                call(operatorId, "ADMIN").getContentAsString(), "$.services[?(@.name == 'user')].checkedAt").getFirst();
+        } while (checkedAt == null && System.nanoTime() < deadline);
 
-        assertThat(user).isEqualTo("UP");
+        assertThat(checkedAt).isNotNull();
     }
 
     @Test

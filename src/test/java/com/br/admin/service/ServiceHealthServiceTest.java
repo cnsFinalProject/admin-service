@@ -54,6 +54,19 @@ class ServiceHealthServiceTest {
     }
 
     @Test
+    void 한_곳을_부르다_예외가_나도_뒤의_서비스를_확인하고_그_서비스는_응답_없음이다() {
+        when(client.check(TRADE)).thenThrow(new IllegalArgumentException("invalid URI scheme"));
+        when(client.check(AI)).thenReturn(CompletableFuture.completedFuture(new Result(true, 40L, null)));
+        ServiceHealthService service = service("");
+
+        service.checkAll();
+        service.checkAll();
+
+        assertThat(service.get().services()).extracting(ServiceHealthResponse::status)
+            .containsExactly(ServiceStatus.DOWN, ServiceStatus.UP);
+    }
+
+    @Test
     void Grafana_설정이_없으면_null이고_주소만_있으면_링크만_준다() {
         assertThat(service("").get().grafana()).isNull();
         assertThat(service("https://grafana.example.com").get().grafana())
