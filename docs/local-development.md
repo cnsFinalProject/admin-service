@@ -45,7 +45,8 @@ macOS·Linux에서는 `./gradlew build`, `./gradlew bootRun`을 사용합니다.
 ## 다른 서비스 호출 (로컬)
 
 - 회원 조회는 user-service의 내부 API를 부른다. `local` 프로필은 `http://localhost:8089`로 부르고, 다르면 `USER_URL`을 준다.
-- 두 서비스의 `SERVICE_TOKEN`이 같아야 한다. 다르거나 user-service가 꺼져 있으면 503 `UPSTREAM_UNAVAILABLE`이다.
+- 이상 건 조회와 재반환은 trade-service의 내부 API를 부른다. `local` 프로필은 `http://localhost:8083`으로 부르고, 다르면 `TRADE_URL`을 준다.
+- 부르는 서비스와 `SERVICE_TOKEN`이 같아야 한다. 회원 조회는 다르거나 user-service가 꺼져 있으면 503 `UPSTREAM_UNAVAILABLE`이다.
 
 ## 환경 변수와 배포
 
