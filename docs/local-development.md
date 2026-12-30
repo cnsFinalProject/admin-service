@@ -43,6 +43,11 @@ macOS·Linux에서는 `./gradlew build`, `./gradlew bootRun`을 사용합니다.
 - Valkey는 비워 두면 `localhost:6379`에 TLS 없이 붙는다. Valkey에 연결하지 못하면 관리자 API와 `/actuator/health`는 모두 503이다.
 - 관리자 API(`/api/v1/admin/**`)를 새로 만들면 로그인 확인은 저절로 걸린다. 역할을 제한하려면 메서드에 `@AllowedRoles`를 붙인다.
 
+## 다른 서비스 호출 (로컬)
+
+- 회원 조회는 user-service의 내부 API를 부른다. `local` 프로필은 `http://localhost:8089`로 부르고, 다르면 `USER_URL`을 준다.
+- 두 서비스의 `SERVICE_TOKEN`이 같아야 한다. 다르거나 user-service가 꺼져 있으면 503 `UPSTREAM_UNAVAILABLE`이다.
+
 ## 환경 변수와 배포
 
 로컬 연동은 서비스 설정 또는 팀 Compose 설정에서 주입합니다. 컨테이너와 배포 설정은 운영 문서에서 합의한 방식으로 관리합니다. 비밀값은 실행 환경에서 주입하고 저장소에는 필요한 이름만 기록합니다.

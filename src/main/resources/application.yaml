@@ -5,8 +5,20 @@ spring:
     hikari:
       # DB 기본값(CURRENT_TIMESTAMP · ON UPDATE)으로 채워지는 시각 열도 UTC로 들어가게 세션 시간대를 맞춘다
       connection-init-sql: SET time_zone = '+00:00'
+      # 연결이 모두 쓰이는 중이면 3초만 기다린다. 기본값 30초는 gateway의 응답 제한 10초보다 길다
+      connection-timeout: 3000
+      # 쓰던 연결이 살아 있는지 확인하는 시간. 기본값 5초는 위 3초보다 길어, DB가 멈추면 5초를 기다리게 된다
+      validation-timeout: 1000
   jpa:
     open-in-view: false
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            # 내부 호출은 연결 1초, 응답 2초까지 기다리고 다시 하지 않는다(AGENTS.md 8장)
+            connect-timeout: 1000
+            read-timeout: 2000
   data:
     redis:
       # 관리자 로그인 상태를 둔다. 배포는 TLS가 기본이고, 로컬은 application-local.yaml에서 끈다
@@ -17,3 +29,7 @@ spring:
         enabled: ${VALKEY_SSL:true}
       connect-timeout: 1s
       timeout: 1s
+
+br:
+  user:
+    base-url: ${USER_URL:http://user-service:8080}
