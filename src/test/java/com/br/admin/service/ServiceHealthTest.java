@@ -99,6 +99,27 @@ class ServiceHealthTest {
         assertThat(at(630).status()).isEqualTo(ServiceStatus.DOWN);
     }
 
+    @Test
+    void 확인_전이_이어지는_동안_시작_시각은_바뀌지_않는다() {
+        checks(FAST);
+        Instant unknownSince = START.plusSeconds(90);
+        assertThat(at(91).since()).isEqualTo(unknownSince);
+
+        health.record(FAIL, START.plusSeconds(120));
+        assertThat(at(120)).isEqualTo(new ServiceHealthResponse(
+            "trade", ServiceStatus.UNKNOWN, null, START.plusSeconds(120), unknownSince));
+
+        assertThat(at(600).since()).isEqualTo(unknownSince);
+        health.record(FAIL, START.plusSeconds(600));
+        assertThat(at(600).since()).isEqualTo(unknownSince);
+    }
+
+    @Test
+    void 상태가_정해진_적이_없으면_오래_멈춰도_시작_시각이_없다() {
+        checks(FAIL);
+        assertThat(at(91)).isEqualTo(new ServiceHealthResponse("trade", ServiceStatus.UNKNOWN, null, START, null));
+    }
+
     /** START부터 30초마다 한 번씩 */
     private void checks(Result... results) {
         for (int i = 0; i < results.length; i++) {

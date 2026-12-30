@@ -20,6 +20,7 @@ class ServiceHealth {
     private final String name;
 
     private ServiceStatus status = ServiceStatus.UNKNOWN;
+    /** 지금 상태가 된 시각. 상태가 정해진 적이 없으면 null */
     private Instant since;
     private Instant checkedAt;
     private Long responseMs;
@@ -29,6 +30,7 @@ class ServiceHealth {
 
     synchronized void record(ServiceHealthClient.Result result, Instant now) {
         if (isStale(now)) {
+            since = unknownSince();
             status = ServiceStatus.UNKNOWN;
             seenCount = 0;
         }
@@ -49,9 +51,14 @@ class ServiceHealth {
 
     synchronized ServiceHealthResponse view(Instant now) {
         if (isStale(now)) {
-            return new ServiceHealthResponse(name, ServiceStatus.UNKNOWN, null, checkedAt, checkedAt.plus(STALE_AFTER));
+            return new ServiceHealthResponse(name, ServiceStatus.UNKNOWN, null, checkedAt, unknownSince());
         }
-        return new ServiceHealthResponse(name, status, responseMs, checkedAt, status == ServiceStatus.UNKNOWN ? null : since);
+        return new ServiceHealthResponse(name, status, responseMs, checkedAt, since);
+    }
+
+    /** 마지막 확인이 오래됐을 때 확인 전이 된 시각. 이미 확인 전이었으면 그 시각을 잇는다. */
+    private Instant unknownSince() {
+        return status == ServiceStatus.UNKNOWN ? since : checkedAt.plus(STALE_AFTER);
     }
 
     private boolean isStale(Instant now) {

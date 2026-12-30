@@ -70,8 +70,9 @@ class ServiceHealthPropertiesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "htp://trade-service:8080", "ftp://trade-service:8080", "trade-service:8080"})
-    void 주소가_비었거나_http가_아니면_켜지지_않고_어느_설정인지_알린다(String url) {
+    @ValueSource(strings = {"", "htp://trade-service:8080", "ftp://trade-service:8080", "trade-service:8080",
+        "http://trade-service:65536"})
+    void 주소가_비었거나_http가_아니거나_포트가_범위를_넘으면_켜지지_않고_어느_설정인지_알린다(String url) {
         context.withPropertyValues("TRADE_URL=" + url).run(it ->
             assertThat(it).getFailure().rootCause().hasMessageContaining("br.service-health.urls.trade"));
     }
