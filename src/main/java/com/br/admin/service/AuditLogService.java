@@ -20,13 +20,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.TransactionTimedOutException;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 운영자의 활동 기록을 저장한다(F-ADM-07).
  *
- * <p>조회는 「맡은 서비스에서 조회 → record → 결과를 줌」, 재반환은 「record → 실행 → 결과를 record」 순서로 부른다.
+ * <p>조회는 「맡은 서비스에서 조회 → record → 결과를 줌」, 재반환은 「recordBefore → 실행 → 결과를 recordBefore」 순서로 부른다.
  * 맡은 서비스가 답하지 않아 실패한 조회는 남기지 않는다.
  *
  * <p>트랜잭션 밖에서 부른다. 기록은 새 트랜잭션에서 저장하므로, 안에서 부르면 요청 하나가 DB 연결을 두 개 쓴다.
@@ -43,6 +44,8 @@ public class AuditLogService {
      * DB 연결을 얻으려고 기다리는 시간은 따로다(application.yaml의 connection-timeout, 3초). DB의 답이 끊긴 경우는 막지 못한다.
      */
     static final Duration TIME_LIMIT = Duration.ofSeconds(3);
+    /** recordBefore에서 DB 연결을 얻은 뒤 저장에 쓰는 시간 */
+    private static final int STRICT_TRANSACTION_SECONDS = 1;
 
     private final AuditLogRepository auditLogRepository;
     private final PlatformTransactionManager transactionManager;
@@ -64,14 +67,29 @@ public class AuditLogService {
      * @throws BusinessException 저장하지 못하면 503 AUDIT_LOG_FAILED. 부른 쪽은 결과를 주거나 실행하면 안 된다
      */
     public long record(AuditEntry entry) {
+        return record(entry, System.nanoTime() + TIME_LIMIT.toNanos(), false);
+    }
+
+    /**
+     * 정한 때가 지나면 저장을 시작하지 않는다. 응답까지 걸리는 시간을 제한해야 하는 재반환만 쓴다.
+     * DB 연결을 기다리다 정한 때가 지나도 저장하지 않으므로, 실패했으면 기록도 남지 않는다.
+     * 늦어도 정한 때에서 DB 연결 대기 시간(3초)이 지나면 끝난다.
+     *
+     * @param deadline System.nanoTime 기준
+     * @throws BusinessException 저장하지 못하면 503 AUDIT_LOG_FAILED
+     */
+    public long recordBefore(AuditEntry entry, long deadline) {
+        return record(entry, deadline, true);
+    }
+
+    private long record(AuditEntry entry, long deadline, boolean strict) {
         String detail = detailJson(entry);
-        long deadline = System.nanoTime() + TIME_LIMIT.toNanos();
-        if (!lock()) {
+        if (!lock(deadline)) {
             log.error("활동 기록을 저장하지 못함(앞 저장이 끝나지 않음): action={}, operatorId={}", entry.getAction(), entry.getOperatorId());
             throw new BusinessException(AdminErrorCode.AUDIT_LOG_FAILED);
         }
         try {
-            return saveWithRetry(entry, detail, deadline);
+            return saveWithRetry(entry, detail, deadline, strict);
         } catch (DataAccessException | TransactionException e) {
             log.error("활동 기록을 저장하지 못함: action={}, operatorId={}", entry.getAction(), entry.getOperatorId(), e);
             throw new BusinessException(AdminErrorCode.AUDIT_LOG_FAILED);
@@ -84,10 +102,18 @@ public class AuditLogService {
      * 앞 해시는 유일해서, 다른 서버가 같은 기록 뒤에 먼저 이으면 중복 오류가 난다. 동시에 저장하다 교착으로 취소될 수도 있다.
      * 둘 다 저장되지 않은 것이 확실하므로 마지막 기록부터 다시 읽어 저장한다.
      */
-    private long saveWithRetry(AuditEntry entry, String detail, long deadline) {
+    private long saveWithRetry(AuditEntry entry, String detail, long deadline, boolean strict) {
         for (int attempt = 1; ; attempt++) {
             try {
-                return newTransaction(deadline).execute(status -> append(entry, detail));
+                if (strict) {
+                    requireTimeLeft(deadline);
+                }
+                return newTransaction(deadline, strict).execute(status -> {
+                    if (strict) {
+                        requireTimeLeft(deadline);
+                    }
+                    return append(entry, detail);
+                });
             } catch (DataIntegrityViolationException | PessimisticLockingFailureException e) {
                 boolean timeOver = System.nanoTime() - deadline >= 0;
                 if (!isCollision(e) || attempt == MAX_ATTEMPTS || timeOver) {
@@ -99,12 +125,18 @@ public class AuditLogService {
     }
 
     /** 돌아왔을 때 이미 저장이 끝나 있어야 한다. 부른 쪽의 트랜잭션이 취소돼도 기록은 남는다. */
-    private TransactionTemplate newTransaction(long deadline) {
+    private TransactionTemplate newTransaction(long deadline, boolean strict) {
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
         transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         double secondsLeft = (deadline - System.nanoTime()) / 1e9;
-        transaction.setTimeout(Math.max(1, (int) Math.ceil(secondsLeft)));
+        transaction.setTimeout(strict ? STRICT_TRANSACTION_SECONDS : Math.max(1, (int) Math.ceil(secondsLeft)));
         return transaction;
+    }
+
+    private static void requireTimeLeft(long deadline) {
+        if (System.nanoTime() - deadline >= 0) {
+            throw new TransactionTimedOutException("정한 시간 안에 활동 기록을 저장하지 못함");
+        }
     }
 
     /** 유일 제약과 DB 잠금(교착)에 걸린 것만 다시 한다. CHECK나 FK에 걸린 기록은 다시 해도 저장되지 않는다. */
@@ -134,9 +166,9 @@ public class AuditLogService {
         return jsonMapper.writeValueAsString(detail);
     }
 
-    private boolean lock() {
+    private boolean lock(long deadline) {
         try {
-            return writeLock.tryLock(TIME_LIMIT.toNanos(), TimeUnit.NANOSECONDS);
+            return writeLock.tryLock(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return false;

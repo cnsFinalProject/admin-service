@@ -33,3 +33,5 @@ spring:
 br:
   user:
     base-url: ${USER_URL:http://user-service:8080}
+  trade:
+    base-url: ${TRADE_URL:http://trade-service:8080}
