@@ -6,6 +6,7 @@ import java.util.function.Consumer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
@@ -44,13 +45,15 @@ class ServiceHealthPropertiesTest {
         }));
     }
 
-    @Test
-    void 회원_조회와_user_상태_확인은_같은_주소를_쓴다() {
+    @ParameterizedTest
+    @CsvSource({"user, USER_URL, http://localhost:8089", "trade, TRADE_URL, http://localhost:8083"})
+    void 내부_API를_부르는_서비스는_상태_확인도_같은_주소를_쓴다(String name, String variable, String local) {
+        String baseUrl = "br." + name + ".base-url";
         context.withPropertyValues("spring.profiles.active=local").run(it ->
-            assertThat(it.getEnvironment().getProperty("br.user.base-url")).isEqualTo("http://localhost:8089"));
-        context.withPropertyValues("USER_URL=http://other:9000").run(it -> {
-            assertThat(it.getEnvironment().getProperty("br.user.base-url")).isEqualTo("http://other:9000");
-            assertThat(it.getBean(ServiceHealthProperties.class).urls().get("user"))
+            assertThat(it.getEnvironment().getProperty(baseUrl)).isEqualTo(local));
+        context.withPropertyValues(variable + "=http://other:9000").run(it -> {
+            assertThat(it.getEnvironment().getProperty(baseUrl)).isEqualTo("http://other:9000");
+            assertThat(it.getBean(ServiceHealthProperties.class).urls().get(name))
                 .hasToString("http://other:9000/actuator/health");
         });
     }

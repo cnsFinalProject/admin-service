@@ -33,13 +33,15 @@ spring:
 br:
   user:
     base-url: ${USER_URL:http://user-service:8080}
+  trade:
+    base-url: ${TRADE_URL:http://trade-service:8080}
   service-health:
-    # 30초마다 부르는 상태 주소(F-ADM-08). 환경 변수 이름과 기본값은 gateway와 같다. user는 위 주소를 같이 쓴다
+    # 30초마다 부르는 상태 주소(F-ADM-08). 환경 변수 이름과 기본값은 gateway와 같다. user와 trade는 위 주소를 같이 쓴다
     urls:
       gateway: ${GATEWAY_URL:http://gateway-service:8080}/actuator/health
       user: ${br.user.base-url}/actuator/health
       contract: ${CONTRACT_URL:http://contract-service:8080}/actuator/health
-      trade: ${TRADE_URL:http://trade-service:8080}/actuator/health
+      trade: ${br.trade.base-url}/actuator/health
       document: ${DOCUMENT_URL:http://document-service:8080}/actuator/health
       notification: ${NOTIFICATION_URL:http://notification-service:8080}/actuator/health
       # ai-service(FastAPI)는 /health만 있다

@@ -22,10 +22,14 @@ import org.springframework.web.servlet.HandlerInterceptor;
 @RequiredArgsConstructor
 public class AdminAuthInterceptor implements HandlerInterceptor {
 
+    /** 로그인 확인을 시작한 때(System.nanoTime). 응답까지 걸리는 시간을 스스로 제한하는 API가 @RequestAttribute로 받는다. */
+    public static final String RECEIVED_AT = "com.br.admin.receivedAt";
+
     private final AdminAuthService adminAuthService;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+        request.setAttribute(RECEIVED_AT, System.nanoTime());
         String userId = request.getHeader(GatewayHeaders.USER_ID);
         String userRole = request.getHeader(GatewayHeaders.USER_ROLE);
         String sessionId = request.getHeader(GatewayHeaders.SESSION_ID);
