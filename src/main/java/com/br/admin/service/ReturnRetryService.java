@@ -6,8 +6,9 @@ import com.br.admin.dto.TransferReturnRetryRequest;
 import com.br.admin.service.AuditEntry.ReturnRetryCause;
 import com.br.common.error.BusinessException;
 import com.br.common.error.CommonErrorCode;
+import feign.FeignException;
 import feign.Response;
-import feign.RetryableException;
+import feign.codec.EncodeException;
 import java.net.ConnectException;
 import java.net.NoRouteToHostException;
 import java.net.SocketTimeoutException;
@@ -25,7 +26,10 @@ import org.springframework.stereotype.Service;
  *
  * <p>gateway가 10초에 끊으므로 단계마다 시작할 수 있는 때를 정한다. 모두 로그인 확인을 시작한 때부터 센다.
  * 1.5초까지 요청 기록 → 2.5초까지 trade 호출(연결 1초, 응답 2초) → 6초까지 결과 기록(DB 연결 대기 3초).
- * 모두 겹쳐도 9초쯤에 답한다.
+ * trade와 DB가 정한 시간 안에 답하거나 끊기면 모두 겹쳐도 9초쯤에 답한다.
+ *
+ * <p>막지 못하는 경우: 응답 2초는 한 번 읽을 때의 제한이라, trade가 답을 조금씩 나눠 보내면 그보다 길어진다.
+ * 주소(DNS)를 찾는 시간과 DB 연결이 살아 있는지 확인하는 시간(1초까지)은 위 계산에 없다.
  */
 @Slf4j
 @Service
@@ -71,10 +75,15 @@ public class ReturnRetryService {
                 // TODO(결정필요): 명세는 500까지만 정했다. 401처럼 정하지 않은 답도 접수됐다고도 안 됐다고도 하지 않는다
                 default -> Optional.of(ReturnRetryCause.TRADE_500);
             };
-        } catch (RetryableException e) {
+        } catch (EncodeException e) {
+            // 요청을 만들다 실패해 trade에 연결하지도 않았다. 이 서비스의 버그라 스택까지 남긴다
+            log.error("재반환 요청을 만들지 못함: transferId={}", transferId, e);
+            return Optional.of(ReturnRetryCause.CONNECT_FAILED);
+        } catch (FeignException e) {
+            // 답을 다 받지 못했다. 상태 코드만 받고 본문에서 멈춘 것(RetryableException이 아님)도 여기로 온다
             ReturnRetryCause cause = isNotConnected(e.getCause()) ? ReturnRetryCause.CONNECT_FAILED : ReturnRetryCause.TIMEOUT;
             // 예외 문구에는 호출 주소가 들어 있어 종류만 남긴다
-            log.warn("재반환 trade 호출 실패: transferId={}, cause={}, {}", transferId, cause,
+            log.warn("재반환 trade 호출 실패: transferId={}, cause={}, status={}, {}", transferId, cause, e.status(),
                 e.getCause() == null ? null : e.getCause().getClass().getSimpleName());
             return Optional.of(cause);
         }

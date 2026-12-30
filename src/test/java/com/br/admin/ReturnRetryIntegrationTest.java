@@ -157,6 +157,23 @@ class ReturnRetryIntegrationTest {
         assertRecorded(operatorId, "RETURN_RETRY_UNKNOWN", "TIMEOUT");
     }
 
+    /** 상태 코드를 받았어도 답이 끝나지 않았으면 접수됐는지 모르는 것으로 본다. */
+    @ParameterizedTest
+    @ValueSource(ints = {202, 503})
+    void trade가_상태_줄만_보내고_본문에서_멈춰도_모름이고_결과_줄을_남긴다(int tradeStatus) throws Exception {
+        long operatorId = login("ADMIN");
+        trade.answer(exchange -> {
+            exchange.sendResponseHeaders(tradeStatus, 100);
+            exchange.getResponseBody().flush();
+            StubService.sleep(4000);
+            exchange.close();
+        });
+
+        assertResult(retry(operatorId, REASON), 503, "UPSTREAM_UNAVAILABLE", "UNKNOWN");
+        assertThat(trade.calls).hasSize(1);
+        assertRecorded(operatorId, "RETURN_RETRY_UNKNOWN", "TIMEOUT");
+    }
+
     /** JDK의 HTTP 클라이언트는 다시 쓰던 연결이 끊기면 POST도 스스로 다시 보낼 수 있다. */
     @Test
     void 다시_쓰던_연결이_답_없이_끊겨도_trade를_두_번_부르지_않는다() throws Exception {
@@ -277,8 +294,8 @@ class ReturnRetryIntegrationTest {
         Connection locking = held.getFirst();
         locking.setAutoCommit(false);
         locking.createStatement().executeQuery("SELECT sn FROM tb_adt_log_l FOR UPDATE");
-        CompletableFuture<Void> loginReleased = later(1000, forLogin::close);
-        CompletableFuture<Void> unlocked = later(1800, locking::rollback);
+        CompletableFuture<Void> loginReleased = later(800, forLogin::close);
+        CompletableFuture<Void> unlocked = later(1300, locking::rollback);
         List<CompletableFuture<Void>> otherRecord = new ArrayList<>();
         trade.answer(exchange -> {
             try {
@@ -305,7 +322,7 @@ class ReturnRetryIntegrationTest {
         }
 
         assertThat(response.getStatus()).isEqualTo(202);
-        assertThat(took).isBetween(Duration.ofSeconds(7), Duration.ofMillis(9500));
+        assertThat(took).isBetween(Duration.ofSeconds(6), Duration.ofMillis(9500));
         assertThat(otherRecord.getFirst()).isCompletedExceptionally();
         assertThat(trade.calls).hasSize(1);
         assertThat(logs()).hasSize(1).allMatch(row -> row.contains("RETURN_RETRY_REQUESTED"));

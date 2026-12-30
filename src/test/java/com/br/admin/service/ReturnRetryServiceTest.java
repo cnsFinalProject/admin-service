@@ -15,6 +15,7 @@ import com.br.common.error.BusinessException;
 import feign.Request;
 import feign.Request.HttpMethod;
 import feign.RetryableException;
+import feign.codec.EncodeException;
 import java.io.IOException;
 import java.net.NoRouteToHostException;
 import java.net.SocketTimeoutException;
@@ -61,6 +62,18 @@ class ReturnRetryServiceTest {
         verify(auditLog, times(2)).recordBefore(recorded.capture(), anyLong());
         assertThat(recorded.getAllValues().getLast().getDetail()).isEqualTo(Map.of("cause", cause));
         verify(trade, times(1)).retryReturn(anyLong(), any());
+    }
+
+    @Test
+    void 요청을_만들다_실패하면_보내지_않은_것이라_접수되지_않음이다() {
+        when(trade.retryReturn(anyLong(), any())).thenThrow(new EncodeException("실패"));
+
+        assertThatThrownBy(() -> service.retry(7L, 51L, "이유", System.nanoTime()))
+            .isInstanceOfSatisfying(BusinessException.class,
+                e -> assertThat(e.getDetails()).isEqualTo(Map.of("result", "NOT_ACCEPTED")));
+        ArgumentCaptor<AuditEntry> recorded = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditLog, times(2)).recordBefore(recorded.capture(), anyLong());
+        assertThat(recorded.getAllValues().getLast().getDetail()).isEqualTo(Map.of("cause", "CONNECT_FAILED"));
     }
 
     @Test

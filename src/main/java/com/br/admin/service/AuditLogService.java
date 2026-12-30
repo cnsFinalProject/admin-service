@@ -27,7 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * 운영자의 활동 기록을 저장한다(F-ADM-07).
  *
- * <p>조회는 「맡은 서비스에서 조회 → record → 결과를 줌」, 재반환은 「record → 실행 → 결과를 record」 순서로 부른다.
+ * <p>조회는 「맡은 서비스에서 조회 → record → 결과를 줌」, 재반환은 「recordBefore → 실행 → 결과를 recordBefore」 순서로 부른다.
  * 맡은 서비스가 답하지 않아 실패한 조회는 남기지 않는다.
  *
  * <p>트랜잭션 밖에서 부른다. 기록은 새 트랜잭션에서 저장하므로, 안에서 부르면 요청 하나가 DB 연결을 두 개 쓴다.
