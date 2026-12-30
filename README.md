@@ -26,6 +26,24 @@
 - [회의록](docs/meetings/README.md) · 이 서비스에 영향을 주는 결정과 후속 작업
 - [회고](docs/retro/README.md) · 이 서비스의 구현·연동·검증 회고
 
+## 로컬에서 관리자 로그인
+
+1. infrastructure 저장소의 `local/.env`에 `SEED_OPERATOR_PASSWORD=<로컬에서만 쓸 비밀번호>` 한 줄을 더한다. 저장소를 나란히 두지 않았으면 실행 설정의 환경 변수로 준다.
+   - 영문과 숫자만 72자까지 따옴표 없이 적고, 다른 곳에서 쓰는 비밀번호는 쓰지 않는다. `\`가 들어가거나 `${이름}`이 다른 설정값으로 바뀌면 적은 그대로 로그인되지 않는다.
+   - 비어 있거나 72바이트를 넘거나 풀 수 없는 `${이름}`이 들어 있으면 서버는 켜지지만 계정은 들어가지 않고 경고 로그만 남는다.
+   - `local/.env`가 없으면 infrastructure의 `local` 폴더에서 `./init-local-keys.sh`를 먼저 돌린다(Windows는 Git Bash). `.env.example`을 복사해 `.env`를 만들고 JWT 키와 경로를 채운다.
+2. `local` 프로필로 켠다([로컬 실행 및 설정](docs/local-development.md)). 아래 계정 가운데 없는 것만 들어간다. 비밀번호는 모두 1의 값이다.
+
+| 아이디 | 역할 | 상태 | 로그인 |
+| --- | --- | --- | --- |
+| `seed-admin` | `ADMIN` | `ACTIVE` | 됨 |
+| `seed-risk` | `RISK_MANAGER` | `ACTIVE` | 됨 |
+| `seed-viewer` | `VIEWER` | `ACTIVE` | 됨 |
+| `seed-pending` | `VIEWER` | `PENDING` | 안 됨 |
+| `seed-disabled` | `ADMIN` | `DISABLED` | 안 됨 |
+
+이미 있는 계정은 고치지 않으므로, 나중에 `.env`의 값을 바꿔도 비밀번호는 처음 값 그대로다. 이 계정은 켜진 프로필에 `local`이 있을 때만 들어간다. `dev,local`처럼 다른 프로필과 함께 켜도 들어가므로 배포 환경에서는 `local`을 켜지 않는다.
+
 ## AI에 붙여넣을 작업 시작 문구
 
 ```text

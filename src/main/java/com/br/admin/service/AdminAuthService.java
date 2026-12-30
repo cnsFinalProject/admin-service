@@ -43,7 +43,7 @@ public class AdminAuthService {
     static final Duration LOGIN_TTL = Duration.ofHours(8);
 
     /** BCrypt가 받는 가장 긴 비밀번호(UTF-8 바이트) */
-    private static final int BCRYPT_MAX_BYTES = 72;
+    static final int BCRYPT_MAX_BYTES = 72;
 
     /** 없는 아이디도 비밀번호 확인과 같은 시간이 걸리게 대 보는 해시. 어떤 계정의 것도 아니다. */
     private static final String DUMMY_HASH = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
