@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -110,6 +111,21 @@ class ReturnRetryIntegrationTest {
         String requested = operatorId + "|RETURN_RETRY_REQUESTED|51|" + REASON + "|null|it-trace";
         assertThat(recordedBeforeAnswer).containsExactly(List.of(requested));
         assertThat(logs()).containsExactly(requested, operatorId + "|RETURN_RETRY_ACCEPTED|51|null|null|it-trace");
+    }
+
+    /** trade는 두 헤더로 반환 단계의 등록자를 운영자로 적고, 재반환을 누른 때부터 30분을 센다. common이 받은 헤더를 넘긴다. */
+    @Test
+    void 누른_운영자의_번호와_ADMIN_역할이_trade까지_간다() throws Exception {
+        long operatorId = login("ADMIN");
+        List<String> received = new CopyOnWriteArrayList<>();
+        trade.answer(exchange -> {
+            received.add(exchange.getRequestHeaders().get("X-User-Id") + " " + exchange.getRequestHeaders().get("X-User-Role"));
+            StubService.reply(exchange, 202, "");
+        });
+
+        assertThat(retry(operatorId, REASON).getStatus()).isEqualTo(202);
+
+        assertThat(received).containsExactly("[" + operatorId + "] [ADMIN]");
     }
 
     @ParameterizedTest
