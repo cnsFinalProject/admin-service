@@ -49,6 +49,13 @@ macOS·Linux에서는 `./gradlew build`, `./gradlew bootRun`을 사용합니다.
 - 이상 건 조회와 재반환은 trade-service의 내부 API를 부른다. `local` 프로필은 `http://localhost:8083`으로 부르고, 다르면 `TRADE_URL`을 준다.
 - 부르는 서비스와 `SERVICE_TOKEN`이 같아야 한다. 회원 조회는 다르거나 user-service가 꺼져 있으면 503 `UPSTREAM_UNAVAILABLE`이다.
 
+## 서비스 상태 확인 (로컬)
+
+- 서비스가 켜지면 30초마다 gateway, user, contract, trade, document, notification, ai, admin의 상태 주소를 부른다. 로컬에서 켜지 않은 서비스는 「응답 없음」이 정상이다.
+- 주소는 `application.yaml`의 `br.service-health.urls`에 있고 `USER_URL` 같은 환경 변수로 바꾼다. ai만 `/health`이고 나머지는 `/actuator/health`다.
+- 결과는 메모리에만 둔다. 파드가 여러 개면 파드마다 따로 확인해서 잠깐 다르게 보일 수 있다.
+- `GRAFANA_URL`을 주면 응답에 링크만 들어간다. 그래프를 끼워 넣는 주소와 토큰은 아직 없다.
+
 ## 환경 변수와 배포
 
 로컬 연동은 서비스 설정 또는 팀 Compose 설정에서 주입합니다. 컨테이너와 배포 설정은 운영 문서에서 합의한 방식으로 관리합니다. 비밀값은 실행 환경에서 주입하고 저장소에는 필요한 이름만 기록합니다.

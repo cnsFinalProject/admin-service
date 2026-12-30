@@ -22,8 +22,11 @@ server:
   # gateway local 프로필의 ADMIN_URL 주소와 같은 포트. 배포는 기본값 8080을 쓴다
   port: 8085
 
-br:
-  user:
-    base-url: ${USER_URL:http://localhost:8089}
-  trade:
-    base-url: ${TRADE_URL:http://localhost:8083}
+# 부르거나 상태를 확인할 다른 서비스의 로컬 주소. gateway local 프로필과 같다
+GATEWAY_URL: http://localhost:8080
+USER_URL: http://localhost:8089
+CONTRACT_URL: http://localhost:8082
+TRADE_URL: http://localhost:8083
+NOTIFICATION_URL: http://localhost:8084
+DOCUMENT_URL: http://localhost:8086
+AI_URL: http://localhost:8087

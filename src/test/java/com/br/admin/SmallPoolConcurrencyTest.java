@@ -71,6 +71,9 @@ class SmallPoolConcurrencyTest {
     static void addresses(DynamicPropertyRegistry registry) {
         registry.add("USER_URL", () -> user.url());
         registry.add("TRADE_URL", () -> trade.url());
+        // 30초마다 도는 상태 확인이 가짜 서비스가 받은 호출에 섞이지 않게 다른 곳을 부르게 한다
+        registry.add("br.service-health.urls.user", () -> "http://localhost:1/actuator/health");
+        registry.add("br.service-health.urls.trade", () -> "http://localhost:1/actuator/health");
     }
 
     @BeforeAll

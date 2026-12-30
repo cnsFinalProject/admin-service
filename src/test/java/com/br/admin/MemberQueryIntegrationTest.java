@@ -92,6 +92,8 @@ class MemberQueryIntegrationTest {
     @DynamicPropertySource
     static void userAddress(DynamicPropertyRegistry registry) {
         registry.add("USER_URL", () -> "http://localhost:" + user.getAddress().getPort());
+        // 30초마다 도는 상태 확인이 USER_CALLS에 섞이지 않게 다른 곳을 부르게 한다
+        registry.add("br.service-health.urls.user", () -> "http://localhost:1/actuator/health");
     }
 
     @BeforeAll

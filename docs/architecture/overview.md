@@ -4,12 +4,13 @@
 
 ## 맡는 범위
 
-운영 통계와 회원·계약·거래 조회, 관리자 조회 이력을 맡는다.
+운영 통계와 회원·계약·거래 조회, 서비스 상태 확인, 관리자 조회 이력을 맡는다.
 
 ## 서비스 간 연동
 
 - 관리자 웹의 요청을 Gateway를 통해 받는다.
 - AdminService → UserService·ContractService·TradeService의 내부 조회 API를 호출해 허용된 정보를 받는다.
+- AdminService → gateway·user·contract·trade·document·notification·ai·admin의 상태 주소를 30초마다 불러 지금 상태와 응답 시간을 모은다. 내부 조회 API가 아니라서 서비스 토큰을 싣지 않고, 이 조회는 기록하지 않는다.
 - 차용증 원문과 상세 계약 조건은 관리자 조회 범위에서 제외하고 조회 행위를 기록한다.
 
 ## 기능 명세에서 정할 항목
